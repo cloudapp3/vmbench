@@ -4,10 +4,10 @@
 other = "VMBench {{.Version}}   —   系统基准测试"
 
 [report.console.measured]
-other = "实测工作负载"
+other = "硬件性能"
 
 [report.console.extensions]
-other = "扩展工作负载"
+other = "扩展压测"
 
 [report.console.warnings]
 other = "警告"
@@ -40,7 +40,7 @@ other = "网卡"
 other = "超售信号"
 
 [report.col.workload]
-other = "工作负载"
+other = "测试项"
 
 [report.col.category]
 other = "分类"
@@ -49,13 +49,13 @@ other = "分类"
 other = "耗时"
 
 [report.col.throughput]
-other = "吞吐"
+other = "实测表现"
 
 [report.col.latency]
 other = "延迟"
 
 [report.col.result]
-other = "结果"
+other = "水准参考"
 
 [report.col.metric]
 other = "指标"
@@ -67,7 +67,7 @@ other = "VMBench 报告"
 other = "VMBench {{.Version}} — 硬件测评报告"
 
 [report.markdown.checkupTitle]
-other = "VMBench {{.Version}} — 检查报告"
+other = "VMBench {{.Version}} — 体检报告"
 
 [report.markdown.system]
 other = "系统"
@@ -106,7 +106,7 @@ other = "工作负载明细"
 other = "单位不兼容"
 
 [report.checkup.title]
-other = "VMBench 综合测试"
+other = "vmbench 机器体检"
 
 [report.checkup.status]
 other = "状态"
@@ -244,7 +244,7 @@ other = "区域"
 other = "指标"
 
 [report.checkup.col.throughput]
-other = "吞吐"
+other = "实测表现"
 
 [report.checkup.col.localInterface]
 other = "本地接口"
@@ -328,7 +328,7 @@ other = "Section"
 other = "VMBench 综合测试报告"
 
 [report.sh.hero]
-other = "VMBench 综合测试"
+other = "vmbench 机器体检"
 
 [report.sh.heroSub]
 other = "原始测量与结构化诊断"
@@ -388,7 +388,7 @@ other = "Section"
 other = "启用"
 
 [report.sh.workloads]
-other = "工作负载"
+other = "测试项"
 
 [report.sh.name]
 other = "名称"
@@ -561,3 +561,113 @@ other = "邻居明细:"
 [report.sh.ipv6SubnetPrefix]
 other = "IPv6 子网:"
 
+[report.ipOrigin.label]
+other = "归属类型"
+
+[report.ipOrigin.native]
+other = "原生 IP"
+
+[report.ipOrigin.broadcast]
+other = "广播 IP"
+
+[report.ipOrigin.anycast]
+other = "任播 IP (Anycast)"
+
+[report.ipOrigin.unknown]
+other = "未知"
+
+[report.digest.prefix]
+other = "实测速览"
+
+[report.digest.media]
+other = "解锁 {{.Available}}/{{.Total}}"
+
+[report.ping.provinceTitle]
+other = "大陆 31 省三网大包回程延迟"
+
+[report.ping.col.province]
+other = "省份"
+
+[report.ping.col.ct]
+other = "电信 (CT)"
+
+[report.ping.col.cu]
+other = "联通 (CU)"
+
+[report.ping.col.cm]
+other = "移动 (CM)"
+
+[report.ping.col.probeMode]
+other = "探测模式"
+
+[report.ping.provinceAvg]
+other = "全国均值"
+
+[report.ipUsage.label]
+other = "属性分类"
+
+[report.ipUsage.asnType]
+other = "ASN 用途"
+
+[report.ipUsage.companyType]
+other = "运营主体"
+
+[report.ipUsage.isp]
+other = "ISP (家宽/运营商)"
+
+[report.ipUsage.hosting]
+other = "Hosting (机房托管)"
+
+[report.ipUsage.business]
+other = "Business (商宽企业)"
+
+[report.ipUsage.education]
+other = "Education (教育科研)"
+
+[report.ipUsage.government]
+other = "Government (政务机构)"
+
+[report.ipUsage.mobile]
+other = "Mobile (蜂窝移动)"
+
+[report.ipUsage.matchConsistent]
+other = "属性一致"
+
+[report.ipUsage.matchMismatch]
+other = "属性不一致"
+
+[report.ipUsage.matchPartial]
+other = "部分识别"
+
+[report.ipMultiDB.col.db]
+other = "风控数据源"
+
+[report.ipMultiDB.col.score]
+other = "评分 / 结论"
+
+[report.ipMultiDB.col.usage]
+other = "用途 (ASN/主体)"
+
+[report.ipMultiDB.col.factors]
+other = "风险因子"
+
+[report.ipMultiDB.flagged]
+other = "风险因子汇总"
+
+[report.speed.globalHub.hk]
+other = "中国香港"
+
+[report.speed.globalHub.jp]
+other = "日本东京"
+
+[report.speed.globalHub.sg]
+other = "新加坡"
+
+[report.speed.globalHub.us-west]
+other = "美国西岸"
+
+[report.speed.globalHub.us-east]
+other = "美国东岸"
+
+[report.speed.globalHub.eu]
+other = "欧洲核心"

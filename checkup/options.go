@@ -23,13 +23,15 @@ type SectionSelector struct {
 }
 
 type PresetSpec struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Description  string          `json:"description"`
-	Sections     SectionSelector `json:"sections"`
-	IPVersion    string          `json:"ip_version,omitempty"`
-	RoutePresets []string        `json:"route_presets,omitempty"`
-	MediaSet     string          `json:"media_set,omitempty"`
+	ID             string          `json:"id"`
+	Name           string          `json:"name"`
+	Description    string          `json:"description"`
+	Sections       SectionSelector `json:"sections"`
+	IPVersion      string          `json:"ip_version,omitempty"`
+	RoutePresets   []string        `json:"route_presets,omitempty"`
+	PingScope      string          `json:"ping_scope,omitempty"`
+	SpeedProviders []string        `json:"speed_providers,omitempty"`
+	MediaSet       string          `json:"media_set,omitempty"`
 }
 
 type Options struct {
@@ -39,8 +41,10 @@ type Options struct {
 	Timeout          time.Duration         `json:"timeout,omitempty"`
 	Preset           string                `json:"preset,omitempty"`
 	RoutePresets     []string              `json:"route_presets,omitempty"`
+	PingScope        string                `json:"ping_scope,omitempty"`
 	SpeedProviders   []string              `json:"speed_providers,omitempty"`
 	HardwareTools    []string              `json:"hardware_tools,omitempty"`
+	GeekbenchVersion string                `json:"geekbench_version,omitempty"`
 	Sections         SectionSelector       `json:"sections"`
 	IperfHosts       []string              `json:"iperf_hosts,omitempty"`
 	IPVersion        string                `json:"ip_version,omitempty"`
@@ -127,7 +131,32 @@ var routePresetSpecs = map[string]RoutePresetSpec{
 	"cstnet": {ID: "cstnet", Name: "科技网", Description: "CSTNET 可验证预置点", Flag: "--cstnet"},
 }
 
-var presetOrder = []string{"quick", "website", "proxy", "mail"}
+var presetOrder = []string{"full", "quick", "website", "proxy", "mail"}
+
+const (
+	PingScopeCore      = "core"
+	PingScopeProvinces = "provinces"
+	PingScopeAll       = "all"
+)
+
+func PingScopeIDs() []string {
+	return []string{PingScopeCore, PingScopeProvinces, PingScopeAll}
+}
+
+func NormalizePingScope(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return "", true
+	case "core", "hubs", "4city":
+		return PingScopeCore, true
+	case "provinces", "province", "31", "cn31", "matrix":
+		return PingScopeProvinces, true
+	case "all", "full", "both":
+		return PingScopeAll, true
+	default:
+		return "", false
+	}
+}
 
 const (
 	SpeedProviderCloudflare   = "cloudflare"
@@ -136,9 +165,10 @@ const (
 	SpeedProviderIperf3       = "iperf3"
 	SpeedProviderChinaISP     = "china_isp"
 	SpeedProviderSpeedtestISP = "speedtest_isp"
+	SpeedProviderGlobal       = "global"
 )
 
-var defaultSpeedProviderOrder = []string{SpeedProviderCloudflare, SpeedProviderSpeedtestNet, SpeedProviderSpeedtestCN, SpeedProviderIperf3, SpeedProviderChinaISP, SpeedProviderSpeedtestISP}
+var defaultSpeedProviderOrder = []string{SpeedProviderCloudflare, SpeedProviderSpeedtestNet, SpeedProviderSpeedtestCN, SpeedProviderIperf3, SpeedProviderChinaISP, SpeedProviderSpeedtestISP, SpeedProviderGlobal}
 
 var speedProviderSpecs = map[string]SpeedProviderSpec{
 	SpeedProviderCloudflare: {
@@ -175,6 +205,11 @@ var speedProviderSpecs = map[string]SpeedProviderSpec{
 		Description: "Ookla speedtest CLI pinned to per-carrier China server IDs.",
 		Requires:    "speedtest CLI",
 	},
+	SpeedProviderGlobal: {
+		ID:          SpeedProviderGlobal,
+		Name:        "Global Interconnect",
+		Description: "Overseas multi-region latency and bounded HTTP download across HK, JP, SG, US-West, US-East, and EU.",
+	},
 }
 
 // IP quality evidence sources.
@@ -197,7 +232,7 @@ var ipSourceSpecs = map[string]IPSourceSpec{
 	IPSourceBuiltin: {
 		ID:          IPSourceBuiltin,
 		Name:        "Builtin",
-		Description: "ip-api.com metadata, ipapi.is ownership cross-check, DNSBL, mail ports.",
+		Description: "Multi-database fraud scores (Scamalytics/IPinfo/IP2Location/PeeringDB/SANS/SFS), ASN vs Company dual usage types, RIR cross-check, DNSBL, mail ports.",
 	},
 	IPSourceSecurityCheck: {
 		ID:          IPSourceSecurityCheck,
@@ -226,6 +261,14 @@ func StandardizeIPSources(raw []string) []string {
 }
 
 var presetSpecs = map[string]PresetSpec{
+	"full": {
+		ID:             "full",
+		Name:           "Full Checkup",
+		Description:    "Everything the TUI default checklist runs: all nine sections, 31-province matrix, and global interconnect.",
+		Sections:       DefaultSections(),
+		PingScope:      PingScopeAll,
+		SpeedProviders: []string{SpeedProviderCloudflare, SpeedProviderGlobal},
+	},
 	"quick": {
 		ID:          "quick",
 		Name:        "Quick VPS",
@@ -241,11 +284,13 @@ var presetSpecs = map[string]PresetSpec{
 		IPVersion:   "v4",
 	},
 	"proxy": {
-		ID:          "proxy",
-		Name:        "Proxy/Unlock",
-		Description: "Proxy scenario: network identity, China ping/route, speed, reachability, IP quality, and streaming unlock.",
-		Sections:    SectionSelector{NetworkInfo: true, Route: true, Ping: true, Speed: true, IPQuality: true, Reachability: true, Media: true},
-		IPVersion:   "v4",
+		ID:             "proxy",
+		Name:           "Proxy/Unlock",
+		Description:    "Proxy scenario: network identity, China 31-province ping/route, global interconnect speed, reachability, multi-DB IP quality, and streaming unlock.",
+		Sections:       SectionSelector{NetworkInfo: true, Route: true, Ping: true, Speed: true, IPQuality: true, Reachability: true, Media: true},
+		IPVersion:      "v4",
+		PingScope:      PingScopeAll,
+		SpeedProviders: []string{SpeedProviderCloudflare, SpeedProviderGlobal},
 	},
 	"mail": {
 		ID:          "mail",
@@ -328,12 +373,18 @@ func PrepareOptions(opts Options) Options {
 			if len(norm.RoutePresets) == 0 && len(spec.RoutePresets) > 0 {
 				norm.RoutePresets = append([]string(nil), spec.RoutePresets...)
 			}
+			if strings.TrimSpace(norm.PingScope) == "" && spec.PingScope != "" {
+				norm.PingScope = spec.PingScope
+			}
+			if len(norm.SpeedProviders) == 0 && len(spec.SpeedProviders) > 0 {
+				norm.SpeedProviders = append([]string(nil), spec.SpeedProviders...)
+			}
 		} else {
 			norm.Preset = ""
 		}
 	}
 	if norm.Iterations <= 0 {
-		norm.Iterations = 3
+		norm.Iterations = 1
 	}
 	if norm.Timeout <= 0 {
 		norm.Timeout = 5 * time.Minute
@@ -355,6 +406,16 @@ func PrepareOptions(opts Options) Options {
 	}
 	if !norm.Sections.AnyEnabled() {
 		norm.Sections = DefaultSections()
+	}
+	if sc, ok := NormalizePingScope(norm.PingScope); ok && sc != "" {
+		norm.PingScope = sc
+	} else if norm.Sections.Ping {
+		norm.PingScope = PingScopeCore
+	} else {
+		norm.PingScope = ""
+	}
+	if !norm.Sections.Ping {
+		norm.PingScope = ""
 	}
 	norm.RoutePresets = StandardizeRoutePresets(norm.RoutePresets)
 	if norm.Sections.Route && len(norm.RoutePresets) == 0 {
@@ -522,6 +583,10 @@ func normalizeSpeedProviderID(value string) string {
 		return SpeedProviderSpeedtestCN
 	case "iperf", "iperf3":
 		return SpeedProviderIperf3
+	case "china_isp", "china-isp", "cn_isp", "isp":
+		return SpeedProviderChinaISP
+	case "global", "intl", "international", "overseas":
+		return SpeedProviderGlobal
 	default:
 		return strings.ToLower(strings.TrimSpace(value))
 	}
@@ -542,6 +607,7 @@ func LookupPreset(id string) (PresetSpec, bool) {
 		return PresetSpec{}, false
 	}
 	spec.RoutePresets = append([]string(nil), spec.RoutePresets...)
+	spec.SpeedProviders = append([]string(nil), spec.SpeedProviders...)
 	return spec, true
 }
 

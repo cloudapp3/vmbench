@@ -14,10 +14,12 @@ import (
 	"github.com/cloudapp3/vmbench/tui/theme"
 )
 
-// stdinIsInteractiveTTY reports whether this process can render the TUI. docker
-// exec without -t, CI, and piped stdin are the common non-interactive cases.
-func stdinIsInteractiveTTY() bool {
-	return term.IsTerminal(int(os.Stdin.Fd()))
+// interactiveTTY reports whether this process can render the TUI: both stdin
+// AND stdout must be terminals. docker exec without -t, CI, piped stdin, and
+// `vmbench | tee` (tty stdin, piped stdout) are the common non-interactive
+// cases — rendering into a pipe only produces escape-code garbage.
+func interactiveTTY() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
 // printNonInteractiveHint explains what to run instead of the TUI when there
@@ -50,7 +52,7 @@ func runTUI(args []string) int {
 	cfg := tui.LoadConfig()
 	theme.InitThemeFromEnv(cfg.Theme)
 
-	if !stdinIsInteractiveTTY() {
+	if !interactiveTTY() {
 		// No terminal to render on: say what to run instead instead of
 		// failing with a raw "could not open a new TTY" error.
 		printNonInteractiveHint()
@@ -74,7 +76,7 @@ func runTUI(args []string) int {
 	final, err := p.Run()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "TUI error: %v\n", err)
-		if !stdinIsInteractiveTTY() {
+		if !interactiveTTY() {
 			printNonInteractiveHint()
 		}
 		return 1

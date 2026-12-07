@@ -55,11 +55,28 @@ func runRouteSection(ctx context.Context, opts Options, report *CheckupReport) {
 	section.Status, section.Message = summarizeRouteResults(results)
 }
 
+func isBackboneConfirmedPartial(item netio.TraceProbeResult) bool {
+	if item.EffectiveStatus() != netio.TraceStatusPartial {
+		return false
+	}
+	if item.Classification == nil || item.Classification.Confidence != "confirmed" || item.Classification.Rank < 2 {
+		return false
+	}
+	validHops := 0
+	for _, h := range item.Hops {
+		if h.IP != "" && !h.Timeout {
+			validHops++
+		}
+	}
+	return validHops >= 3
+}
+
 func summarizeRouteResults(results []netio.TraceProbeResult) (string, string) {
 	if len(results) == 0 {
 		return "error", "no traceroute targets selected"
 	}
 	reachedCount := 0
+	backboneConfirmed := 0
 	partialCount := 0
 	errorCount := 0
 	for _, item := range results {
@@ -67,19 +84,26 @@ func summarizeRouteResults(results []netio.TraceProbeResult) (string, string) {
 		case netio.TraceStatusOK:
 			reachedCount++
 		case netio.TraceStatusPartial:
-			partialCount++
+			if isBackboneConfirmedPartial(item) {
+				backboneConfirmed++
+			} else {
+				partialCount++
+			}
 		default:
 			errorCount++
 		}
 	}
 	status := "partial"
 	switch {
-	case reachedCount == len(results):
+	case reachedCount+backboneConfirmed == len(results):
 		status = "ok"
 	case errorCount == len(results):
 		status = "error"
 	}
 	message := fmt.Sprintf("%d/%d destinations reached", reachedCount, len(results))
+	if backboneConfirmed > 0 {
+		message += fmt.Sprintf("; %d backbone-confirmed", backboneConfirmed)
+	}
 	if partialCount > 0 {
 		message += fmt.Sprintf("; %d partial", partialCount)
 	}

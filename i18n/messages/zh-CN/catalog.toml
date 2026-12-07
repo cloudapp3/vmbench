@@ -1,5 +1,11 @@
 # 规格显示名与描述 (checkup 预设、测速提供方、回程预设、IP 来源、硬件工具)。结构体字段保持英文,此处仅作显示层翻译。
 
+[checkup.preset.full.name]
+other = "完整体检"
+
+[checkup.preset.full.description]
+other = "TUI 默认全选的等价物: 九个 section 全部执行。"
+
 [checkup.preset.quick.name]
 other = "快速 VPS"
 
@@ -170,3 +176,6 @@ other = "WinSAT"
 
 [catalog.tool.winsat.description]
 other = "可选的 Windows 系统评估工具 CPU/内存/磁盘探测。"
+
+[catalog.tool.builtin.desc]
+other = "纯 Go 原生 CPU 素数、内存带宽延迟与磁盘读写兜底算子。"

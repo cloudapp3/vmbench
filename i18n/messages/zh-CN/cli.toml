@@ -185,6 +185,9 @@ other = "抑制进度输出"
 [cli.flag.autoSwap]
 other = "(Linux) 低内存跑 geekbench 时免确认为本轮创建临时 swapfile"
 
+[cli.flag.noToolsFetch]
+other = "运行前禁用自动下载缺失的 pin 版 fio/sysbench (也可用 VMBENCH_NO_TOOLS_FETCH)"
+
 [cli.flag.hardwareTool]
 other = "硬件测试工具 (逗号分隔: sysbench,openssl,fio,dd,stream,mbw,geekbench,winsat;all 表示全部适配器)"
 
@@ -490,9 +493,6 @@ other = "已中断: 部分结果已保留 (报告/历史按请求写入);退出�
 
 [cli.notice.scoreHint]
 other = "提示: vmbench score {{.Path}} 可派生确定性评估 (维度指数、场景匹配、覆盖度)"
-
-[cli.notice.compareUnavailable]
-other = "说明: 当前构建未启用报告对比;可分别对两份报告运行 vmbench score 来对比评估"
 
 [cli.notice.missingHardwareTools]
 other = "提示: 缺少硬件测试工具: {{.Tools}};受影响的工作负载将记录为结构化错误"
@@ -809,6 +809,15 @@ other = "已安装 {{.Tool}} {{.Version}} -> {{.Path}}"
 [cli.tools.fetchFail]
 other = "错误: 获取 {{.Tool}} 失败: {{.Err}}"
 
+[cli.autofetch.start]
+other = "提示: 自动下载缺失工具 ({{.Tools}});pin 版静态构建,安装到用户缓存目录,不改动系统软件包"
+
+[cli.autofetch.installed]
+other = "已安装 {{.Tool}} {{.Version}} ({{.Bytes}}) -> {{.Path}}"
+
+[cli.autofetch.fallback]
+other = "继续执行;受影响的工作负载将记录为结构化错误"
+
 [cli.error.toolsUnknownCommand]
 other = "错误: 未知 tools 子命令: {{.Command}}"
 
@@ -956,3 +965,68 @@ other = "否决"
 [cli.score.warnings]
 other = "警告"
 
+[cli.usage.cmdServeShare]
+other = "启动自托管在线体检卡片服务 (bench.bestcheapvps.org)"
+
+[cli.usage.serveShareDetail]
+other = "启动轻量 HTTP 晒单服务：接收脱敏报告上传，在 /r/<id> 渲染在线卡片并联动 VPSHub 与 IP-VPSMarket，同时在 /sh 提供一键安装脚本。"
+
+[cli.flag.benchShare]
+other = "测评完成后自动上传脱敏报告并输出分享链接"
+
+[cli.flag.shareLast]
+other = "直接分享本地历史中最新的一份报告"
+
+[cli.flag.scoreLast]
+other = "直接评估本地历史中最新的一份报告"
+
+[cli.flag.geekbenchVersion]
+other = "指定 Geekbench 大版本 (4、5 或 6)"
+
+[cli.flag.serveListen]
+other = "HTTP 监听地址"
+
+[cli.flag.serveStoreDir]
+other = "脱敏分享报告的存储目录"
+
+[cli.flag.servePublicURL]
+other = "对外返回分享链接所使用的公开根域名"
+
+[cli.flag.serveInstallScript]
+other = "在 /sh 提供的本地 install.sh 路径"
+
+[cli.flag.serveVPSHubURL]
+other = "报告卡片底部的 VPSHub 比价链接"
+
+[cli.flag.serveIPHubURL]
+other = "报告卡片底部的 IP-VPSMarket 路由归属链接"
+
+[cli.error.lastConflictsWithPath]
+other = "错误: --last 不能与报告文件路径同时指定"
+
+[cli.error.historyEmptyForLast]
+other = "错误: 本地历史为空；请先通过 TUI 或 --save-history 运行一次测评"
+
+[cli.error.badGeekbenchVersion]
+other = "错误: 未知的 --geekbench-version {{.Value}} (可选: 4, 5, 6)"
+
+[cli.error.shareEndpointRequiresShare]
+other = "错误: --share-endpoint 需要配合 --share 使用"
+
+[cli.notice.usingLatestHistory]
+other = "已加载最近一次历史报告: {{.ID}}"
+
+[cli.notice.hardwareOnlyShareHint]
+other = "提示: 当前仅运行纯硬件基准；如需包含三网回程与解锁的完整体检请加 --preset full。"
+
+[cli.share.resultURL]
+other = "分享链接"
+
+[cli.flag.pingScope]
+other = "延迟探测范围: core (核心枢纽)、provinces (大陆31省三网大包矩阵) 或 all (全部)"
+
+[cli.error.badPingScope]
+other = "错误: 未知的 --ping-scope {{.Value}} (可选: core, provinces, all)"
+
+[cli.flag.verbose]
+other = "输出完整底层调试列与原始命令参数"

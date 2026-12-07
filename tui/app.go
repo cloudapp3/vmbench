@@ -118,10 +118,20 @@ type Model struct {
 	// which report kind a started benchmark produces ("run" or "checkup").
 	config  configState
 	runKind string
+	// Keep a pending tool download from starting twice or launching a run
+	// after the user has left the config page.
+	toolsFetchPending bool
+	toolsFetchSeq     uint64
+	toolsFetchCancel  context.CancelFunc
 
-	checkupSections []checkupSection
-	checkupEventCh  chan checkup.Event
-	checkupReport   *checkup.CheckupReport
+	checkupSections     []checkupSection
+	checkupEventCh      chan checkup.Event
+	checkupReport       *checkup.CheckupReport
+	checkupShareConfirm bool
+	checkupSharing      bool
+	checkupShareURL     string
+	checkupDetailView   bool
+	checkupViewSet      bool
 
 	historyStats historyStats
 
@@ -266,7 +276,21 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cancel != nil {
 				m.cancel()
 			}
+			if m.toolsFetchCancel != nil {
+				m.toolsFetchCancel()
+			}
 			return m, tea.Quit
+		}
+		if m.toolsFetchPending && m.page == pageConfig {
+			if msg.String() == "q" || msg.String() == "esc" {
+				if m.toolsFetchCancel != nil {
+					m.toolsFetchCancel()
+				}
+				m.toolsFetchCancel = nil
+				m.toolsFetchPending = false
+				m.page = pageDashboard
+			}
+			return m, nil
 		}
 		if m.confirm {
 			return handleConfirm(m, msg)
@@ -327,6 +351,44 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case hardwareStartMsg:
 		return startBenchmark(m, msg.opts)
 
+	case toolsEnsuredMsg:
+		if !m.toolsFetchPending || m.toolsFetchSeq != msg.seq || m.page != pageConfig {
+			return m, nil
+		}
+		if m.toolsFetchCancel != nil {
+			m.toolsFetchCancel()
+		}
+		m.toolsFetchPending = false
+		m.toolsFetchCancel = nil
+		// Enter the running state in this update, so a keypress cannot slip
+		// between download completion and a queued start message.
+		var toastCmd tea.Cmd
+		if len(msg.report.Failures) > 0 {
+			first := msg.report.Failures[0]
+			m.toast, toastCmd = comp.ShowToast(
+				i18n.Tf("tui.tools.fetchFailed", map[string]any{"Tool": first.Tool, "Err": first.Err.Error()}),
+				comp.ToastError, 5*time.Second)
+		} else if len(msg.report.Fetched) > 0 {
+			names := make([]string, 0, len(msg.report.Fetched))
+			for _, result := range msg.report.Fetched {
+				names = append(names, result.Tool.Name)
+			}
+			m.toast, toastCmd = comp.ShowToast(
+				i18n.Tf("tui.tools.fetched", map[string]any{"Tools": strings.Join(names, " ")}),
+				comp.ToastSuccess, 4*time.Second)
+		}
+		var next tea.Model
+		var runCmd tea.Cmd
+		switch start := msg.start.(type) {
+		case hardwareStartMsg:
+			next, runCmd = startBenchmark(m, start.opts)
+		case checkupStartMsg:
+			next, runCmd = startCheckup(m, start.opts)
+		default:
+			return m, toastCmd
+		}
+		return next, tea.Batch(toastCmd, runCmd)
+
 	case historyStatsMsg:
 		m.historyStats = msg.stats
 		return m, nil
@@ -347,7 +409,40 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, saveHistoryCmd(msg.report)
 
 	case checkupStartMsg:
+		m.checkupShareConfirm = false
+		m.checkupSharing = false
+		m.checkupShareURL = ""
 		return startCheckup(m, msg.opts)
+
+	case checkupSaveDoneMsg:
+		var cmd tea.Cmd
+		if msg.err != nil {
+			m.toast, cmd = comp.ShowToast(
+				i18n.Tf("tui.toast.saveFailed", map[string]any{"Err": msg.err.Error()}),
+				comp.ToastError, 4*time.Second)
+			return m, cmd
+		}
+		toastText := i18n.Tf("tui.toast.saved", map[string]any{"Path": msg.path})
+		if msg.copied {
+			toastText += " (" + i18n.T("tui.toast.copiedClipboard") + ")"
+		}
+		m.toast, cmd = comp.ShowToast(toastText, comp.ToastSuccess, 4*time.Second)
+		return m, cmd
+
+	case checkupShareDoneMsg:
+		m.checkupSharing = false
+		var cmd tea.Cmd
+		if msg.err != nil {
+			m.toast, cmd = comp.ShowToast(
+				i18n.Tf("tui.toast.shareFailed", map[string]any{"Err": msg.err.Error()}),
+				comp.ToastError, 5*time.Second)
+			return m, cmd
+		}
+		m.checkupShareURL = msg.url
+		m.toast, cmd = comp.ShowToast(
+			i18n.Tf("tui.toast.shared", map[string]any{"URL": msg.url}),
+			comp.ToastSuccess, 5*time.Second)
+		return m, cmd
 
 	case checkupEventMsg:
 		return updateCheckupEvent(m, msg.event)

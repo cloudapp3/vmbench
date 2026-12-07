@@ -134,6 +134,9 @@ func ValidateOptions(opts Options) error {
 	if invalid := firstInvalidValue(opts.RoutePresets, StandardizeRoutePresets); invalid != "" {
 		problems = append(problems, fmt.Sprintf("unknown route preset %q", invalid))
 	}
+	if _, ok := NormalizePingScope(opts.PingScope); !ok {
+		problems = append(problems, fmt.Sprintf("unknown ping_scope %q (valid: %s)", opts.PingScope, strings.Join(PingScopeIDs(), ", ")))
+	}
 	if opts.Sections.Media && strings.TrimSpace(opts.MediaSet) != "" {
 		if _, err := StandardizeMediaSet(opts.MediaSet); err != nil {
 			problems = append(problems, fmt.Sprintf("unknown media set %q (valid: %s or comma combinations)",
@@ -149,6 +152,9 @@ func ValidateOptions(opts Options) error {
 	}
 	if invalid := firstInvalidValue(opts.HardwareTools, catalog.StandardizeHardwareTools); invalid != "" {
 		problems = append(problems, fmt.Sprintf("unknown hardware tool %q", invalid))
+	}
+	if gbv := strings.TrimSpace(opts.GeekbenchVersion); gbv != "" && gbv != "4" && gbv != "5" && gbv != "6" {
+		problems = append(problems, fmt.Sprintf("unknown geekbench_version %q (valid: 4, 5, 6)", gbv))
 	}
 	if len(problems) > 0 {
 		return &OptionsError{Problems: problems}
@@ -241,7 +247,7 @@ func selectedCatalogNodeIDs(opts Options) []string {
 			selected[target.ID] = struct{}{}
 		}
 	}
-	if opts.Sections.Ping {
+	if opts.Sections.Ping && opts.PingScope != PingScopeProvinces {
 		for _, target := range pingTargetsForManifest(*opts.ResolvedCatalog, opts.RoutePresets, opts.IPVersion) {
 			selected[target.ID] = struct{}{}
 		}

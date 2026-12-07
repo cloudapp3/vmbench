@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	vmbench "github.com/cloudapp3/vmbench"
 	"github.com/cloudapp3/vmbench/bench/netio"
 	"github.com/cloudapp3/vmbench/i18n"
 	"github.com/cloudapp3/vmbench/sysinfo"
@@ -36,6 +37,9 @@ func updateDashboard(m Model, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case "compare":
+			if !vmbench.FeatureCompare {
+				return m, nil
+			}
 			m.page = pageComparePicker
 			if pickerNeedsLoad(m.picker) {
 				m.picker.loading = true

@@ -33,7 +33,7 @@
 vmbench 是一款**跨平台 VPS 基准测试工具**，使用 Go 编写，面向三类使用方式：
 
 - **CLI**：批量执行、管道集成、导出 JSON/HTML/Console 报告
-- **TUI**：交互式跑分、结果浏览、两份 benchmark 报告对比、主题切换
+- **TUI**：交互式跑分、结果浏览、历史记录浏览、主题切换
 - **MCP**：通过 stdio 暴露给大模型客户端（Claude、Cursor、Cline 等）安全调用
 
 ### 核心设计原则
@@ -44,8 +44,8 @@ vmbench 是一款**跨平台 VPS 基准测试工具**，使用 Go 编写，面�
 | **外部工具驱动** | 硬件测评只调用外部工具（如 sysbench、fio、OpenSSL、WinSAT），Go 只负责编排和解析，不使用进程内算法 |
 | **串行隔离测量** | 不并发不同 workload；线程数/队列深度由外部工具参数定义，网络 workload 只执行一次真实探测 |
 | **结构化错误保留** | 缺失工具、网络失败等全部以结构化 error 记录，不伪造结果、不静默跳过 |
-| **对比优先于排名** | `compare` 按原始指标对齐；只有 unit/实际 protocol 与 IP family/provider 与 probe tool/node/catalog revision 兼容才做 delta，不产生排名表 |
-| **预设只表达场景** | checkup preset（quick/website/proxy/mail）只决定跑哪些 section，不改变输出模型 |
+| **对比优先于排名** | 内部库 `checkupcompare` 按原始指标对齐；只有 unit/实际 protocol 与 IP family/provider 与 probe tool/node/catalog revision 兼容才做 delta，不产生排名表 |
+| **预设只表达场景** | checkup preset（full/quick/website/proxy/mail）决定运行的 section 和部分探测默认值 |
 | **不强行归一化** | 不同工具、不同维度的指标各自独立，不合并为单一数值 |
 | **安全边界** | MCP 不接受任意 shell 命令，参数受限，同一时间只允许一个 benchmark 运行 |
 
@@ -75,7 +75,7 @@ vmbench 是一款**跨平台 VPS 基准测试工具**，使用 Go 编写，面�
 | 网络身份 | 虚拟化、公网 IPv4/IPv6、ASN/provider/location、保守 NAT evidence |
 | 版本化节点 | embedded/auto/path、revision pin、Ed25519 signed update/verify/health |
 | 路由追踪 | 广州/北京/上海/成都、三网/CERNET/CSTNET、IPv4/IPv6 traceroute 与到达证据 |
-| 延迟测试 | 同一 catalog 节点上的 TCP ping latency/jitter/loss/connection state |
+| 延迟测试 | 核心节点的 TCP 延迟、抖动和丢包，可选 31 省三网大包矩阵 |
 | 下载测速 | Cloudflare 多线程下载 |
 | 上传测速 | Cloudflare 上传 |
 | Speedtest.net | Ookla Speedtest CLI JSON 解析 |
@@ -93,9 +93,8 @@ vmbench 是一款**跨平台 VPS 基准测试工具**，使用 Go 编写，面�
 | Console 报告 | 终端彩色表格输出 |
 | JSON 报告 | 机器可解析的完整结构化数据；同目录临时文件原子导出，Unix mode `0600` |
 | HTML 报告 | 带系统信息卡片的可视化报告；同目录临时文件原子导出，Unix mode `0600` |
-| 报告对比 | 自动识别 benchmark/体检；仅对兼容证据计算 delta |
 | 报告脱敏 | 默认将本机公网 IPv4/IPv6 替换为文档保留段地址（`203.0.113.x` / `2001:db8::x`），覆盖结构化字段、自由文本证据、BGP 网段与反向 DNS 标签；CLI `--redact none` 可关闭 |
-| 本地历史 | add/list/show/delete、`compare --last N`、`--save-history` |
+| 本地历史 | add/list/show/delete、`--save-history` |
 | 系统信息 | CPU/GPU/内存/磁盘/网络/OS/虚拟化全量采集 |
 
 ### 接口
@@ -118,10 +117,9 @@ vmbench                                      # 启动 TUI（默认行为）
 vmbench [flags]                              # 运行基准测试：默认仅 hardware，preset/only/skip 选择网络 section
 vmbench list                                 # 列出可用 workload
 vmbench sysinfo [--json]                     # 显示系统信息
-vmbench compare <a.json> <b.json> [...]      # 自动识别并对比 benchmark/体检报告（当前发布版本未启用；可分别对报告运行 vmbench score 对比评估）
 vmbench score <report.json|->                 # 按版本化基线生成确定性 assessment
 vmbench share <report.json|-> [flags]         # 投影已脱敏报告并上传到显式选择的 paste 服务
-vmbench history add|list|show|delete|compare # 本地报告历史
+vmbench history add|list|show|delete # 本地报告历史
 vmbench nodes list|verify|update|health      # 版本化节点目录管理
 vmbench mcp serve [--transport stdio]        # 启动 MCP 服务器
 vmbench update [--check] [--version TAG]     # 从 GitHub Releases 自升级
@@ -138,11 +136,12 @@ v0.8.0 起 `run` / `suite` 子命令合并进根命令。报告种类规则：�
 | `--filter` | （全部） | 正则表达式过滤 workload |
 | `--disk-path` | 系统临时目录 | 磁盘测试使用的临时目录 |
 | `--timeout` | `5m` | 单个 hardware workload 超时；网络 section 各自派生 timeout |
-| `--preset` | （仅 hardware） | 场景预设：`quick` / `website` / `proxy` / `mail` |
+| `--preset` | （仅 hardware） | 场景预设：`full` / `quick` / `website` / `proxy` / `mail` |
 | `--only` | （仅 hardware） | 只运行指定 section（逗号分隔） |
 | `--skip` | （无） | 跳过指定 section |
 | `--hardware-tool` | 平台相关 | Linux: sysbench,openssl,fio；macOS: openssl；Windows: winsat |
-| `--speed-provider` | `cloudflare` | 速度测试提供商（逗号分隔） |
+| `--ping-scope` | `core` | `core` / `provinces` / `all`，full 与 proxy 默认 all |
+| `--speed-provider` | `cloudflare` | 速度测试提供商（逗号分隔），full 与 proxy 默认 cloudflare,global |
 | `--ip-version` | `v4` | IP 版本：`v4` / `v6` / `dual` |
 | `--media-set` | `globe` | 流媒体解锁检测范围（地区代码组合；`globe` 为 41 家跨国平台含 AI 服务，`all` 为全平台 180+ 家） |
 | `--ip-quality-source` | `builtin` | IP 质量数据源；`securitycheck` 为 opt-in 外部二进制 |
@@ -173,7 +172,6 @@ v0.8.0 起 `run` / `suite` 子命令合并进根命令。报告种类规则：�
 | `history list` | 按报告时间列出本地记录 |
 | `history show ID` | 输出某条记录中的原始报告 |
 | `history delete ID` | 删除指定记录 |
-| `history compare --last N` | 比较最近 N 份同 report kind 的记录 |
 
 ### `share` 子命令（显式分享）
 
@@ -240,11 +238,6 @@ vmbench --speed-provider cloudflare,speedtest_net
 
 # 使用 iperf3 测速
 vmbench --speed-provider iperf3 --iperf-host 1.2.3.4
-
-# 对比 benchmark 或体检报告，以及最近 N 份同类型历史
-# （compare 在当前发布版本未启用；可分别对报告运行 vmbench score 对比评估）
-vmbench compare report-a.json report-b.json report-c.json
-vmbench history compare --last 3
 
 # 管理、验证和健康检查节点目录
 vmbench nodes list --node-catalog embedded --json
@@ -387,13 +380,15 @@ Linux 的 dd read 使用 `iflag=direct`，避免页缓存产生远高于真实�
 2. Linux 下检查解析后的 vmbench 可执行文件相邻位置：
    `<exe-dir>/binaries/<tool>_<arch>`，其次 `<exe-dir>/<tool>_<arch>`
 3. Linux 下检查用户缓存目录：`os.UserCacheDir()/vmbench/binaries/<tool>_<arch>`
-   （`vmbench tools fetch` 的安装位置；SHA-256 pin 校验，fail-closed）
+   （自动下载与 `vmbench tools fetch` 的安装位置；SHA-256 pin 校验，fail-closed）
 4. 未找到 → 写入结构化 error，不回退到进程内算法
 ```
 
-当前工作目录中的 `binaries/` 不会被搜索。`vmbench tools fetch [fio sysbench]`
-可从本仓库 `tools` release 的独立资产下载静态构建（Linux amd64/arm64），
-安装到用户缓存目录，不改动系统软件包；主 release 包仍不内置第三方二进制。
+当前工作目录中的 `binaries/` 不会被搜索。benchmark/checkup 启动前会自动下载
+缺失且可下载的工具（pin 版静态构建，Linux amd64/arm64，装到用户缓存目录，
+不改动系统软件包；`--no-tools-fetch` / `VMBENCH_NO_TOOLS_FETCH` 可关闭，
+`VMBENCH_TOOLS_URL` 指定镜像，失败回退为提示 + 结构化 error）；
+`vmbench tools fetch [fio sysbench]` 保留为手动下载路径；主 release 包仍不内置第三方二进制。
 
 ---
 
@@ -499,10 +494,11 @@ IP Quality 采用 fail-closed：元数据、公网 IPv4、DNSBL 或 Port 25 探�
 | `mail` | 邮件端口 | 8 个邮件端口可达性探测 |
 | `media` | 流媒体解锁 | 多平台解锁状态检测 |
 
-### 四种场景预设
+### 场景预设
 
 | 预设 | 使用场景 | 包含的 Section |
 |------|---------|---------------|
+| `full` | 完整体检（TUI 默认全选的等价物） | 全部九个 section |
 | `quick` | 快速概览 | `hardware, network_info, speed, ip_quality` |
 | `website` | 建站/服务端 | `hardware, network_info, route, ping, speed, ip_quality, reachability, mail` |
 | `proxy` | 代理/解锁 | `network_info, route, ping, speed, ip_quality, reachability, media` |
@@ -604,7 +600,7 @@ speed
 }
 ```
 
-`run` 报告固定 `scope="hardware"`、`extensions=false`，不再输出 `iperf_hosts` / `catalog_source` / `catalog_revision` / `node_ids`。旧版本网络 scope 报告中的这些字段仍可被 `compare` / `history` 解析，参与可比性警告。
+`run` 报告固定 `scope="hardware"`、`extensions=false`，不再输出 `iperf_hosts` / `catalog_source` / `catalog_revision` / `node_ids`。旧版本网络 scope 报告中的这些字段仍可被 `history` 解析，参与可比性警告。
 
 `bytes_processed` / `ops_processed` 是可选的累计量字段。Runner 只有在 workload 通过 `ProcessedMetricReporter` 明确声明累计字节或累计操作数，并且所有成功 sample 的语义一致时才输出对应字段；events/s、IOPS、MB/s、score、latency 等速率或诊断值不会被猜测为 processed。
 
@@ -628,22 +624,6 @@ speed
 - 与 JSON/HTML 同一报告数据源，天然共享同一份脱敏结果
 
 CLI 的 JSON/HTML/markdown 都先写入目标同目录的 mode `0600` 临时文件，写入完成后 fsync 并 rename 到目标路径，最终文件在 Unix 保持 `0600`；这样写入中途失败不会留下半份新报告。其他平台仍依赖系统 ACL。
-
-### 报告对比（`compare`）
-
-```bash
-vmbench compare report-a.json report-b.json report-c.json
-vmbench history compare --last 3
-```
-
-对比规则：
-- **time**：越低越好（绿色 = 更快）
-- **latency**：越低越好（绿色 = 更低延迟）
-- **throughput**：越高越好（绿色 = 更高吞吐）
-
-命令先识别 report kind，benchmark 与体检不能混合。注意 v0.8.0 起根命令 `--only hardware` 产出 benchmark（run）报告，而旧 `vmbench suite --only hardware` 产出的是体检（旧称 suite）报告——这两类历史记录之间不能混合对比。Benchmark Compare 忽略带 error 的 metric，将 `ms avg` 按 latency 处理，不跨不兼容 throughput 单位计算 delta，并对迭代次数、mode、scope、硬件工具/iperf host 选择和重复 workload 给出可比性警告。
-
-体检 Compare 对齐两份或更多体检 v1/v2 JSON 的 raw metrics。Route/Ping 结果记录实际 `probe_protocol/probe_tool`，并显式保留成功的零值 Ping 指标。只有 unit、实际 protocol/IP family、provider/probe tool、target/node identity，以及节点型证据所需的 catalog revision 都兼容时才输出 delta；HTTP status 等分类码不参与百分比 delta。不兼容时仍显示各报告值，但 delta 留空并给出 reason/warning。Route 指标还要求逐项显式为 `status=ok` 且 `destination_reached=true`；旧报告没有到达证据时不参与 delta。Route hop count 等中性证据只用于对照，不解释成性能提升。Mail 只有 `status=open` 的连接延迟进入比较；`refused/timeout/error` 耗时不作为成功 latency。未知扩展 section 继续按通用 raw-metric 规则提取，不套用 IP Quality 的端口状态门禁。
 
 ### 评估报告（`score`）
 
@@ -695,7 +675,7 @@ CheckupReport
 
 ### 本地历史
 
-历史目录按平台 data directory 选择，也可用 `VMBENCH_HISTORY_DIR` 覆盖，以 temp + fsync + rename 原子写入。Unix 使用目录 mode `0700`、记录 mode `0600`；其他平台依赖系统 ACL。基准与体检均支持 `--save-history` 自动存储生成报告；`history add` 可导入旧报告，list/show/delete 管理记录，`compare --last N` 只接受同 report kind。
+历史目录按平台 data directory 选择，也可用 `VMBENCH_HISTORY_DIR` 覆盖，以 temp + fsync + rename 原子写入。Unix 使用目录 mode `0700`、记录 mode `0600`；其他平台依赖系统 ACL。基准与体检均支持 `--save-history` 自动存储生成报告；`history add` 可导入旧报告，list/show/delete 管理记录。
 
 ---
 
@@ -713,7 +693,7 @@ vmbench          # 直接启动 TUI（无参数时的默认行为）
 Dashboard（主菜单）
 ├── → Run Benchmark → Config → Running(run) → Results
 │                          └→ Running(checkup) → CheckupResults
-├── → Compare（ComparePicker：历史选两条 / 查看单条 / 手输路径）
+├── → History（查看本地报告）
 └── → System Info（查看系统信息）
 ```
 
@@ -751,12 +731,6 @@ Dashboard（主菜单）
 #### CheckupResults
 
 - 展示各 section 结果摘要和详细数据
-
-#### Compare
-
-- 入口先进入 ComparePicker：历史记录列表（最新在前）`spc` 标记 A/B，`c` 对比，`v` 查看单条（run → Results、体检 → CheckupResults），`m` 手输路径
-- benchmark 报告在 TUI 内并排展示 delta；体检报告用与 CLI 相同的 textgrid 对比
-- 颜色编码：绿色 = 改善，红色 = 退化
 
 ### 键盘快捷键
 
@@ -1500,8 +1474,8 @@ vmbench/
 │   ├── running.go                  # 实时进度页（run/checkup 分流 + ETA）
 │   ├── results.go                  # 结果展示页（卡片/分组/平铺）
 │   ├── result_detail.go            # 单 workload 详情页
-│   ├── compare_picker.go           # 历史记录选择器
-│   ├── compare.go                  # 报告对比页
+│   ├── compare_picker.go           # 保留的内部报告选择器
+│   ├── compare.go                  # 保留的内部页面
 │   ├── checkup_summary.go          # 体检摘要卡（启用项/预计时长）
 │   ├── checkup_results.go          # 体检结果页
 │   ├── scroll.go                   # 中央裁剪滚动

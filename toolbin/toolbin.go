@@ -1,9 +1,9 @@
 // Package toolbin provisions pinned static benchmark tool binaries (fio,
-// sysbench) from the vmbench "tools" GitHub release. Every download is
-// verified against a SHA-256 pin compiled into this package, so the trust
-// root is TLS plus source review — independent of the per-release
-// checksums.txt used by install.sh and selfupdate. The main release archives
-// stay free of third-party binaries; fetching is strictly opt-in.
+// sysbench) from the vmbench "tools" GitHub release, walking an ordered mirror
+// chain when no explicit --url / VMBENCH_TOOLS_URL override is provided.
+// Every download is verified against a SHA-256 pin compiled into this package,
+// so the trust root is TLS plus source review — untrusted or corrupted mirrors
+// fail closed without installing anything.
 package toolbin
 
 import (
@@ -17,34 +17,36 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+
+	"github.com/cloudapp3/vmbench/internal/netx"
 )
 
-// DefaultBase is the download base of the stable "tools" release tag. The
-// assets it points at are replaced only together with a pin update in this
-// package.
+// DefaultBase is the download base of the stable "tools" release tag.
 const DefaultBase = "https://github.com/cloudapp3/vmbench/releases/download/tools"
+
+// DefaultMirrorBases is the whitespace-separated ordered mirror chain walked
+// when Options.Base is empty. Plain string literal so -ldflags -X can replace
+// it wholesale.
+var DefaultMirrorBases = "https://github.com/cloudapp3/vmbench/releases/download/tools https://gh-proxy.com/https://github.com/cloudapp3/vmbench/releases/download/tools https://cdn.spiritlhl.net/https://github.com/cloudapp3/vmbench/releases/download/tools"
+
+// DefaultMirrorAttemptTimeout bounds each non-final mirror attempt so an
+// unreachable primary host yields quickly to CN/IPv6 mirrors.
+var DefaultMirrorAttemptTimeout = 12 * time.Second
 
 // maxAssetBytes caps a single tool download.
 const maxAssetBytes = 64 << 20
 
 // Tool describes one provisionable external benchmark tool.
 type Tool struct {
-	// Name is the executable name used for PATH lookup ("fio", "sysbench").
-	Name string
-	// Version is the upstream version the pinned builds were cut from.
+	Name    string
 	Version string
-	// License names the upstream license the binary is redistributed under.
 	License string
-	// Source points at the exact upstream source the build used; see
-	// docs/THIRD-PARTY.md for the written source offer.
-	Source string
-	// Sums maps "goos/goarch" to the pinned SHA-256 of the release asset.
-	Sums map[string]string
+	Source  string
+	Sums    map[string]string
 }
 
-// Registry lists the tools vmbench can provision. Adding or repinning an
-// entry requires rebuilding the assets (scripts/build-tools.sh), uploading
-// them to the "tools" release, and updating the hashes here.
+// Registry lists the tools vmbench can provision.
 var Registry = []Tool{
 	{
 		Name:    "fio",
@@ -83,9 +85,7 @@ func AssetName(tool Tool, goos, goarch string) string {
 	return fmt.Sprintf("vmbench-tools-%s-%s-%s", tool.Name, goos, goarch)
 }
 
-// ArchSuffix maps a Go architecture to the adjacent-binary file suffix
-// ("amd64" -> "x64"). It matches catalog's localToolCandidates naming so
-// fetched binaries are found by the standard tool resolution.
+// ArchSuffix maps a Go architecture to the adjacent-binary file suffix.
 func ArchSuffix(goarch string) string {
 	switch goarch {
 	case "amd64":
@@ -109,17 +109,11 @@ func CacheDir() (string, error) {
 
 // Options configures Fetch. Zero fields take platform defaults.
 type Options struct {
-	// Base is the asset URL base; it defaults to DefaultBase and may point
-	// at a mirror serving the same asset names.
-	Base string
-	// Dest is the destination directory; it defaults to CacheDir().
-	Dest string
-	// GOOS and GOARCH default to runtime values; overridable for tests.
+	Base         string
+	Dest         string
 	GOOS, GOARCH string
-	// Client defaults to http.DefaultClient.
-	Client *http.Client
-	// Version stamps the User-Agent (vmbench.Version at the call site).
-	Version string
+	Client       *http.Client
+	Version      string
 }
 
 // Result reports a completed fetch.
@@ -130,9 +124,47 @@ type Result struct {
 	Version string
 }
 
-// Fetch downloads the pinned build of tool, verifies it against the pinned
-// SHA-256, and atomically installs it as <dest>/<name>_<archSuffix> with
-// mode 0755. A checksum mismatch fails closed: nothing is installed.
+func resolveCandidateBases(explicitBase string) []string {
+	trimmed := strings.TrimSuffix(strings.TrimSpace(explicitBase), "/")
+	if trimmed != "" {
+		// Support comma- or whitespace-separated mirror lists in VMBENCH_TOOLS_URL too.
+		parts := strings.FieldsFunc(trimmed, func(r rune) bool {
+			return r == ',' || r == ' ' || r == '\t'
+		})
+		out := make([]string, 0, len(parts))
+		for _, p := range parts {
+			p = strings.TrimSuffix(strings.TrimSpace(p), "/")
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	bases := strings.Fields(DefaultMirrorBases)
+	if len(bases) == 0 {
+		return []string{DefaultBase}
+	}
+	for i := range bases {
+		bases[i] = strings.TrimSuffix(bases[i], "/")
+	}
+	return bases
+}
+
+func mirrorAttemptContext(parent context.Context, idx, total int) (context.Context, context.CancelFunc) {
+	if idx == total-1 || total <= 1 || DefaultMirrorAttemptTimeout <= 0 {
+		return context.WithCancel(parent)
+	}
+	if deadline, ok := parent.Deadline(); ok && time.Until(deadline) <= DefaultMirrorAttemptTimeout {
+		return context.WithCancel(parent)
+	}
+	return context.WithTimeout(parent, DefaultMirrorAttemptTimeout)
+}
+
+// Fetch downloads the pinned build of tool (walking candidate mirrors when
+// Base is unset), verifies it against the pinned SHA-256, and atomically
+// installs it as <dest>/<name>_<archSuffix> with mode 0755.
 func Fetch(ctx context.Context, tool Tool, options Options) (Result, error) {
 	goos, goarch := options.GOOS, options.GOARCH
 	if goos == "" {
@@ -150,14 +182,9 @@ func Fetch(ctx context.Context, tool Tool, options Options) (Result, error) {
 		wantSum = strings.ToLower(tool.Sums[goos+"/"+goarch])
 	}
 	if wantSum == "" || strings.Trim(wantSum, "0") == "" {
-		// An all-zero pin is a placeholder that must never pass verification.
 		return Result{}, fmt.Errorf("%s: no pinned build for %s/%s", tool.Name, goos, goarch)
 	}
 
-	base := strings.TrimSuffix(strings.TrimSpace(options.Base), "/")
-	if base == "" {
-		base = DefaultBase
-	}
 	dest := strings.TrimSpace(options.Dest)
 	if dest == "" {
 		cache, err := CacheDir()
@@ -167,20 +194,44 @@ func Fetch(ctx context.Context, tool Tool, options Options) (Result, error) {
 		dest = cache
 	}
 
-	asset := AssetName(tool, goos, goarch)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+asset, nil)
-	if err != nil {
-		return Result{}, err
+	bases := resolveCandidateBases(options.Base)
+	client := options.Client
+	if client == nil {
+		client = netx.NewHTTPClient(0)
 	}
 	version := strings.TrimSpace(options.Version)
 	if version == "" {
 		version = "dev"
 	}
-	req.Header.Set("User-Agent", "vmbench/"+version)
-	client := options.Client
-	if client == nil {
-		client = http.DefaultClient
+
+	var lastErr error
+	for idx, base := range bases {
+		attemptCtx, cancel := mirrorAttemptContext(ctx, idx, len(bases))
+		res, err := fetchFromBase(attemptCtx, client, tool, goos, goarch, suffix, wantSum, base, dest, version)
+		cancel()
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
 	}
+	return Result{}, lastErr
+}
+
+func fetchFromBase(
+	ctx context.Context,
+	client *http.Client,
+	tool Tool,
+	goos, goarch, suffix, wantSum, base, dest, version string,
+) (Result, error) {
+	asset := AssetName(tool, goos, goarch)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+asset, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	req.Header.Set("User-Agent", "vmbench/"+version)
 	resp, err := client.Do(req)
 	if err != nil {
 		return Result{}, fmt.Errorf("download %s: %w", asset, err)
@@ -232,4 +283,98 @@ func Fetch(ctx context.Context, tool Tool, options Options) (Result, error) {
 		_ = dirHandle.Close()
 	}
 	return Result{Tool: tool, Path: target, Bytes: written, Version: tool.Version}, nil
+}
+
+const EnsureDefaultTimeout = 45 * time.Second
+
+const (
+	EnvDisable = "VMBENCH_NO_TOOLS_FETCH"
+	EnvBase    = "VMBENCH_TOOLS_URL"
+)
+
+func AutoFetchDisabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvDisable))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func FetchableNames(names []string) []string {
+	seen := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		seen[name] = struct{}{}
+	}
+	var registered []string
+	for _, tool := range Registry {
+		if _, ok := seen[tool.Name]; ok {
+			registered = append(registered, tool.Name)
+		}
+	}
+	return registered
+}
+
+type EnsureOptions struct {
+	Disable bool
+	Base    string
+	Dest    string
+	Timeout time.Duration
+	Version string
+	Client  *http.Client
+	OnStart func(Tool)
+	fetch   func(ctx context.Context, tool Tool, options Options) (Result, error)
+}
+
+type ToolFetchError struct {
+	Tool string
+	Err  error
+}
+
+type EnsureReport struct {
+	Fetched  []Result
+	Failures []ToolFetchError
+}
+
+func Ensure(ctx context.Context, names []string, opts EnsureOptions) EnsureReport {
+	if opts.Disable || AutoFetchDisabled() || runtime.GOOS != "linux" {
+		return EnsureReport{}
+	}
+	fetchable := FetchableNames(names)
+	if len(fetchable) == 0 {
+		return EnsureReport{}
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = EnsureDefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	base := strings.TrimSpace(opts.Base)
+	if base == "" {
+		base = strings.TrimSpace(os.Getenv(EnvBase))
+	}
+	var report EnsureReport
+	fetchFn := opts.fetch
+	if fetchFn == nil {
+		fetchFn = Fetch
+	}
+	for _, name := range fetchable {
+		tool, _ := Find(name)
+		if opts.OnStart != nil {
+			opts.OnStart(tool)
+		}
+		result, err := fetchFn(ctx, tool, Options{
+			Base:    base,
+			Dest:    opts.Dest,
+			Client:  opts.Client,
+			Version: opts.Version,
+		})
+		if err != nil {
+			report.Failures = append(report.Failures, ToolFetchError{Tool: name, Err: err})
+			continue
+		}
+		report.Fetched = append(report.Fetched, result)
+	}
+	return report
 }

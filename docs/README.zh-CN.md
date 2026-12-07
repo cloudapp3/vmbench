@@ -1,6 +1,6 @@
 # vmbench 中文说明
 
-vmbench 是一个 Go 编写的跨平台 VPS / 主机测评工具，提供 CLI、TUI、版本化网络节点、JSON/HTML、体检（checkup）报告对比和本地历史能力。
+vmbench 是一个 Go 编写的跨平台 VPS / 主机测评工具，提供 CLI、TUI、版本化网络节点、JSON/HTML、体检（checkup）报告和本地历史能力。
 
 ## 最新梳理
 
@@ -14,9 +14,6 @@ vmbench 是一个 Go 编写的跨平台 VPS / 主机测评工具，提供 CLI、
 
 - 输出原始指标，原始指标是唯一事实来源
 - 保留结构化错误，便于自动化系统判断工具缺失或网络受限
-- Compare 只基于原始指标：
-  - time / latency 越低越好
-  - throughput 越高越好
 - IP Quality 的 0-100 风险评分属于业务诊断，不等于 benchmark 总分
 - 综合评估是独立派生层：`vmbench score` 用版本化基线做确定性评分（同输入 ⇒ 同输出），不修改原始报告
 
@@ -112,7 +109,7 @@ TCP Ping 将连接成功和 TCP RST/refused 都视为收到目标响应，计入
 常用参数：
 
 ```bash
-vmbench --preset quick|website|proxy|mail
+vmbench --preset full|quick|website|proxy|mail
 vmbench --only ping,mail
 vmbench --skip media
 vmbench --ip-version v4|v6|dual
@@ -150,7 +147,6 @@ Dashboard 支持：
 - 高级参数（迭代次数 / IP 版本 / 超时 / 节点目录）收进底部可展开的「高级设置」行，`←→` 循环改值；硬件工具、workload 过滤、providers/route/media/IP 来源等细节不再暴露，自动采用与 CLI/MCP 相同的文档化默认值；启动时若生效 section 恰好只有 hardware 则产出 run 报告，否则产出体检报告（与 CLI 同一规则）
 - 打开系统信息
 - 报告历史：浏览 `--save-history` 保存的本地记录（时间/类型/标签/ID），回车打开 run 结果页或体检报告页查看，`Esc` 逐级返回；空态提示如何保存第一条报告
-- 比较报告：从历史记录选两条（或手输路径），run 报告出 delta 表，体检报告用与 CLI 相同的 textgrid 对比，也可查看单条历史记录
 - Running 页按 runKind 分流：硬件基准显示迭代迷你条、采样进度与完成后按墙钟外推的 ETA，体检显示 section 网格与已耗时；Results 三视图（卡片/分组/平铺）+ `d` 进单 workload 详情（指标/采样/错误/原始输出）
 - 首页 System 卡片异步显示公网 IPv4/IPv6 与 ASN 归属（启动即探测，离线静默隐藏；展开系统信息另见国家与运营商）
 - 全页滚动（`PgUp/PgDn`、`Home/End`、鼠标滚轮）、`?` 帮助页、Dashboard 菜单支持鼠标点击
@@ -168,7 +164,7 @@ Dashboard 支持：
 - `geekbench`：可选 CPU upstream score，不默认跑，不作为 vmbench 总分
 - `winsat`：Windows CPU / 内存 / 磁盘（Windows 默认，也可显式选择）
 
-硬件测评（默认硬件选择或体检组合里启用 hardware）会在执行前提示当前 filter 会命中的缺失工具，Linux 还会输出已知 Debian/Ubuntu 安装命令与 `vmbench tools fetch` 静态二进制获取提示。未被 filter 选中的 adapter 不产生误导提示；实际缺失的工具不会触发进程内 fallback 或被静默跳过，而是进入结构化 `error` 字段。官方源码和 release 主包默认不内置第三方二进制工具；`vmbench tools fetch`（fio、sysbench，Linux amd64/arm64）可从本仓库 `tools` release 的独立资产按编译期 SHA-256 pin 下载静态构建并安装到用户缓存目录（`~/.cache/vmbench/binaries/`），不改动系统软件包，`--url` 可指定镜像。Linux 本地 fallback 另可从解析后的 vmbench 可执行文件相邻 `binaries/` 或同目录加载，例如 `<exe-dir>/binaries/sysbench_x64`，不会搜索当前工作目录。
+硬件测评（默认硬件选择或体检组合里启用 hardware）会在执行前预检当前 filter 会命中的缺失工具；缺 fio/sysbench 时先自动下载 pin 版静态二进制（Linux，装到用户缓存目录，不改动系统；`--no-tools-fetch` 或 `VMBENCH_NO_TOOLS_FETCH` 可关闭），下载失败或被关闭时回退为提示 Debian/Ubuntu 安装命令与 `vmbench tools fetch` 获取提示。未被 filter 选中的 adapter 不产生误导提示；实际缺失的工具不会触发进程内 fallback 或被静默跳过，而是进入结构化 `error` 字段。官方源码和 release 主包默认不内置第三方二进制工具；`vmbench tools fetch`（fio、sysbench，Linux amd64/arm64）可从本仓库 `tools` release 的独立资产按编译期 SHA-256 pin 下载静态构建并安装到用户缓存目录（`~/.cache/vmbench/binaries/`），不改动系统软件包；自动下载与手动 fetch 均可用 `VMBENCH_TOOLS_URL` 指定镜像（手动时 `--url` 优先）。Linux 本地 fallback 另可从解析后的 vmbench 可执行文件相邻 `binaries/` 或同目录加载，例如 `<exe-dir>/binaries/sysbench_x64`，不会搜索当前工作目录。
 
 ## 报告与网络失败语义
 

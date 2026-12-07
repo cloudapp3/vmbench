@@ -15,8 +15,23 @@ import (
 	"time"
 
 	"github.com/cloudapp3/vmbench/bench"
+	"github.com/cloudapp3/vmbench/bench/builtin"
+	"github.com/cloudapp3/vmbench/sysinfo"
 	"github.com/cloudapp3/vmbench/toolbin"
 )
+
+// MountDisk aliases sysinfo.DiskInfo for multi-mount discovery.
+type MountDisk = sysinfo.DiskInfo
+
+// BuildConfig extends ExternalHardwareDefinitionsForTools with Geekbench
+// version pinning, multi-mount expansion, and automatic builtin-go fallback.
+type BuildConfig struct {
+	DiskPath             string
+	HardwareTools        []string
+	GeekbenchVersion     string
+	AllowBuiltinFallback bool
+	Disks                []sysinfo.DiskInfo
+}
 
 // Definition describes a workload without instantiating its heavy data payloads.
 type Definition struct {
@@ -47,6 +62,7 @@ const (
 	HardwareToolMBW       = "mbw"
 	HardwareToolGeekbench = "geekbench"
 	HardwareToolWinSAT    = "winsat"
+	HardwareToolBuiltin   = "builtin"
 )
 
 var defaultHardwareToolOrder = []string{HardwareToolSysbench, HardwareToolOpenSSL, HardwareToolFio}
@@ -60,6 +76,7 @@ var hardwareToolOrder = []string{
 	HardwareToolMBW,
 	HardwareToolGeekbench,
 	HardwareToolWinSAT,
+	HardwareToolBuiltin,
 }
 
 var hardwareToolSpecs = map[string]HardwareToolSpec{
@@ -106,6 +123,11 @@ var hardwareToolSpecs = map[string]HardwareToolSpec{
 		Name:        "WinSAT",
 		Description: "Optional Windows System Assessment Tool CPU/memory/disk probes.",
 	},
+	HardwareToolBuiltin: {
+		ID:          HardwareToolBuiltin,
+		Name:        "Builtin-Go",
+		Description: "Pure-Go CPU prime, memory bandwidth/latency, and disk I/O fallback.",
+	},
 }
 
 // ExternalHardwareDefinitions returns hardware workloads that wrap external
@@ -118,6 +140,18 @@ func ExternalHardwareDefinitions(diskPath string) []Definition {
 // ExternalHardwareDefinitionsForTools returns hardware workloads that wrap the
 // selected external tools. Missing tools are reported by workload execution.
 func ExternalHardwareDefinitionsForTools(diskPath string, hardwareTools []string) []Definition {
+	return HardwareDefinitionsWithConfig(BuildConfig{
+		DiskPath:      diskPath,
+		HardwareTools: hardwareTools,
+	})
+}
+
+// HardwareDefinitionsWithConfig builds the full hardware workload definition
+// list honoring multi-mount disk paths, Geekbench version pinning, and optional
+// pure-Go builtin fallback when external binaries are absent on the platform.
+func HardwareDefinitionsWithConfig(cfg BuildConfig) []Definition {
+	diskPath := cfg.DiskPath
+	hardwareTools := cfg.HardwareTools
 	defs := []Definition{}
 	tools := StandardizeHardwareTools(hardwareTools)
 	if len(tools) == 0 && len(hardwareTools) == 0 {
@@ -132,19 +166,19 @@ func ExternalHardwareDefinitionsForTools(diskPath string, hardwareTools []string
 	if enabled[HardwareToolSysbench] {
 		defs = append(defs,
 			Definition{Name: "CPU Single-Core (sysbench)", Category: "CPU", Description: "sysbench CPU prime, 1 thread", Factory: func(string) bench.Workload {
-				return &sysbenchWorkload{threads: 1, maxPrime: 20000}
+				return &sysbenchWorkload{threads: 1, maxPrime: 20000, durationSeconds: 3}
 			}},
 			Definition{Name: "CPU Multi-Core (sysbench)", Category: "CPU", Description: "sysbench CPU prime, all threads", Factory: func(string) bench.Workload {
-				return &sysbenchWorkload{threads: runtime.NumCPU(), maxPrime: 20000, multi: true}
+				return &sysbenchWorkload{threads: runtime.NumCPU(), maxPrime: 20000, durationSeconds: 3, multi: true}
 			}},
 			Definition{Name: "Memory Read Bandwidth (sysbench)", Category: bench.CategoryMemory, Description: "sysbench sequential memory read bandwidth", Factory: func(string) bench.Workload {
-				return &sysbenchMemoryWorkload{threads: 1, operation: "read", accessMode: "seq", blockSize: "1M", totalSize: "10G", durationSeconds: 3}
+				return &sysbenchMemoryWorkload{threads: 1, operation: "read", accessMode: "seq", blockSize: "1M", totalSize: "10G", durationSeconds: 2}
 			}},
 			Definition{Name: "Memory Write Bandwidth (sysbench)", Category: bench.CategoryMemory, Description: "sysbench sequential memory write bandwidth", Factory: func(string) bench.Workload {
-				return &sysbenchMemoryWorkload{threads: 1, operation: "write", accessMode: "seq", blockSize: "1M", totalSize: "10G", durationSeconds: 3}
+				return &sysbenchMemoryWorkload{threads: 1, operation: "write", accessMode: "seq", blockSize: "1M", totalSize: "10G", durationSeconds: 2}
 			}},
 			Definition{Name: "Memory Random Read Latency (sysbench)", Category: bench.CategoryMemory, Description: "sysbench random memory read latency, 64B blocks", Factory: func(string) bench.Workload {
-				return &sysbenchMemoryWorkload{threads: 1, operation: "read", accessMode: "rnd", blockSize: "64", totalSize: "10G", durationSeconds: 3}
+				return &sysbenchMemoryWorkload{threads: 1, operation: "read", accessMode: "rnd", blockSize: "64", totalSize: "10G", durationSeconds: 2}
 			}},
 		)
 	}
@@ -153,53 +187,70 @@ func ExternalHardwareDefinitionsForTools(diskPath string, hardwareTools []string
 	if enabled[HardwareToolOpenSSL] {
 		defs = append(defs,
 			Definition{Name: "OpenSSL AES-256-CBC", Category: "CPU", Description: "openssl speed aes-256-cbc", Factory: func(string) bench.Workload {
-				return &opensslWorkload{algo: "aes-256-cbc", seconds: 3}
+				return &opensslWorkload{algo: "aes-256-cbc", seconds: 2}
 			}},
 			Definition{Name: "OpenSSL SHA256", Category: "CPU", Description: "openssl speed sha256", Factory: func(string) bench.Workload {
-				return &opensslWorkload{algo: "sha256", seconds: 3}
+				return &opensslWorkload{algo: "sha256", seconds: 2}
 			}},
 		)
 	}
 
-	// Disk — fio from PATH or an optional local Linux binary.
+	diskTargets := ResolveDiskTargets(diskPath, cfg.Disks)
+	suffixLabel := func(base, mount string) string {
+		if mount == "" {
+			return base
+		}
+		return base + " [" + mount + "]"
+	}
+
+	// Disk — fio from PATH or an optional local Linux binary (multi-mount aware).
+	// Share one pre-allocated scratch file per mount across all 8 passes so fio
+	// lays out 256 MiB once instead of repeating 8 x 256 MiB = 2 GiB allocations.
 	if enabled[HardwareToolFio] {
-		defs = append(defs,
-			Definition{Name: "Disk 4K Random Read Q1 (fio)", Category: "Disk", Description: "fio 4K random read, iodepth=1", Factory: func(dp string) bench.Workload {
-				return &fioWorkload{dir: dp, rw: "randread", bs: "4k", size: "256M", iodepth: 1, runtimeSeconds: 3}
-			}},
-			Definition{Name: "Disk 4K Random Read Q32 (fio)", Category: "Disk", Description: "fio 4K random read, iodepth=32", Factory: func(dp string) bench.Workload {
-				return &fioWorkload{dir: dp, rw: "randread", bs: "4k", size: "256M", iodepth: 32, runtimeSeconds: 3}
-			}},
-			Definition{Name: "Disk 4K Random Write Q1 (fio)", Category: "Disk", Description: "fio 4K random write, iodepth=1", Factory: func(dp string) bench.Workload {
-				return &fioWorkload{dir: dp, rw: "randwrite", bs: "4k", size: "256M", iodepth: 1, runtimeSeconds: 3}
-			}},
-			Definition{Name: "Disk 4K Random Write Q32 (fio)", Category: "Disk", Description: "fio 4K random write, iodepth=32", Factory: func(dp string) bench.Workload {
-				return &fioWorkload{dir: dp, rw: "randwrite", bs: "4k", size: "256M", iodepth: 32, runtimeSeconds: 3}
-			}},
-			Definition{Name: "Disk 1M Sequential Read Q1 (fio)", Category: "Disk", Description: "fio 1M sequential read, iodepth=1", Factory: func(dp string) bench.Workload {
-				return &fioWorkload{dir: dp, rw: "read", bs: "1M", size: "256M", iodepth: 1, runtimeSeconds: 3}
-			}},
-			Definition{Name: "Disk 1M Sequential Read Q8 (fio)", Category: "Disk", Description: "fio 1M sequential read, iodepth=8", Factory: func(dp string) bench.Workload {
-				return &fioWorkload{dir: dp, rw: "read", bs: "1M", size: "256M", iodepth: 8, runtimeSeconds: 3}
-			}},
-			Definition{Name: "Disk 1M Sequential Write Q1 (fio)", Category: "Disk", Description: "fio 1M sequential write, iodepth=1", Factory: func(dp string) bench.Workload {
-				return &fioWorkload{dir: dp, rw: "write", bs: "1M", size: "256M", iodepth: 1, runtimeSeconds: 3}
-			}},
-			Definition{Name: "Disk 1M Sequential Write Q8 (fio)", Category: "Disk", Description: "fio 1M sequential write, iodepth=8", Factory: func(dp string) bench.Workload {
-				return &fioWorkload{dir: dp, rw: "write", bs: "1M", size: "256M", iodepth: 8, runtimeSeconds: 3}
-			}},
-		)
+		for _, dt := range diskTargets {
+			targetDir, targetMount := dt.Dir, dt.Label
+			scratch := newFioSharedScratch(targetDir)
+			defs = append(defs,
+				Definition{Name: suffixLabel("Disk 4K Random Read Q1 (fio)", targetMount), Category: "Disk", Description: "fio 4K random read, iodepth=1", Factory: func(string) bench.Workload {
+					return &fioWorkload{dir: targetDir, mountLabel: targetMount, rw: "randread", bs: "4k", size: "256M", iodepth: 1, runtimeSeconds: 2, sharedScratch: scratch}
+				}},
+				Definition{Name: suffixLabel("Disk 4K Random Read Q32 (fio)", targetMount), Category: "Disk", Description: "fio 4K random read, iodepth=32", Factory: func(string) bench.Workload {
+					return &fioWorkload{dir: targetDir, mountLabel: targetMount, rw: "randread", bs: "4k", size: "256M", iodepth: 32, runtimeSeconds: 2, sharedScratch: scratch}
+				}},
+				Definition{Name: suffixLabel("Disk 4K Random Write Q1 (fio)", targetMount), Category: "Disk", Description: "fio 4K random write, iodepth=1", Factory: func(string) bench.Workload {
+					return &fioWorkload{dir: targetDir, mountLabel: targetMount, rw: "randwrite", bs: "4k", size: "256M", iodepth: 1, runtimeSeconds: 2, sharedScratch: scratch}
+				}},
+				Definition{Name: suffixLabel("Disk 4K Random Write Q32 (fio)", targetMount), Category: "Disk", Description: "fio 4K random write, iodepth=32", Factory: func(string) bench.Workload {
+					return &fioWorkload{dir: targetDir, mountLabel: targetMount, rw: "randwrite", bs: "4k", size: "256M", iodepth: 32, runtimeSeconds: 2, sharedScratch: scratch}
+				}},
+				Definition{Name: suffixLabel("Disk 1M Sequential Read Q1 (fio)", targetMount), Category: "Disk", Description: "fio 1M sequential read, iodepth=1", Factory: func(string) bench.Workload {
+					return &fioWorkload{dir: targetDir, mountLabel: targetMount, rw: "read", bs: "1M", size: "256M", iodepth: 1, runtimeSeconds: 2, sharedScratch: scratch}
+				}},
+				Definition{Name: suffixLabel("Disk 1M Sequential Read Q8 (fio)", targetMount), Category: "Disk", Description: "fio 1M sequential read, iodepth=8", Factory: func(string) bench.Workload {
+					return &fioWorkload{dir: targetDir, mountLabel: targetMount, rw: "read", bs: "1M", size: "256M", iodepth: 8, runtimeSeconds: 2, sharedScratch: scratch}
+				}},
+				Definition{Name: suffixLabel("Disk 1M Sequential Write Q1 (fio)", targetMount), Category: "Disk", Description: "fio 1M sequential write, iodepth=1", Factory: func(string) bench.Workload {
+					return &fioWorkload{dir: targetDir, mountLabel: targetMount, rw: "write", bs: "1M", size: "256M", iodepth: 1, runtimeSeconds: 2, sharedScratch: scratch}
+				}},
+				Definition{Name: suffixLabel("Disk 1M Sequential Write Q8 (fio)", targetMount), Category: "Disk", Description: "fio 1M sequential write, iodepth=8", Factory: func(string) bench.Workload {
+					return &fioWorkload{dir: targetDir, mountLabel: targetMount, rw: "write", bs: "1M", size: "256M", iodepth: 8, runtimeSeconds: 2, sharedScratch: scratch}
+				}},
+			)
+		}
 	}
 
 	if enabled[HardwareToolDD] {
-		defs = append(defs,
-			Definition{Name: "Disk Write (dd)", Category: "Disk", Description: "dd sequential write, 256 MiB", Factory: func(dp string) bench.Workload {
-				return &ddWorkload{dir: dp, operation: "write", sizeMiB: 256}
-			}},
-			Definition{Name: "Disk Read (dd)", Category: "Disk", Description: "dd sequential read, 256 MiB", Factory: func(dp string) bench.Workload {
-				return &ddWorkload{dir: dp, operation: "read", sizeMiB: 256}
-			}},
-		)
+		for _, dt := range diskTargets {
+			targetDir, targetMount := dt.Dir, dt.Label
+			defs = append(defs,
+				Definition{Name: suffixLabel("Disk Write (dd)", targetMount), Category: "Disk", Description: "dd sequential write, 256 MiB", Factory: func(string) bench.Workload {
+					return &ddWorkload{dir: targetDir, mountLabel: targetMount, operation: "write", sizeMiB: 256}
+				}},
+				Definition{Name: suffixLabel("Disk Read (dd)", targetMount), Category: "Disk", Description: "dd sequential read, 256 MiB", Factory: func(string) bench.Workload {
+					return &ddWorkload{dir: targetDir, mountLabel: targetMount, operation: "read", sizeMiB: 256}
+				}},
+			)
+		}
 	}
 
 	if enabled[HardwareToolStream] {
@@ -215,8 +266,9 @@ func ExternalHardwareDefinitionsForTools(diskPath string, hardwareTools []string
 	}
 
 	if enabled[HardwareToolGeekbench] {
+		gbVer := strings.TrimSpace(cfg.GeekbenchVersion)
 		defs = append(defs, Definition{Name: "Geekbench CPU", Category: "CPU", Description: "Geekbench CPU benchmark, upstream score", Factory: func(string) bench.Workload {
-			return &geekbenchWorkload{}
+			return &geekbenchWorkload{version: gbVer}
 		}})
 	}
 
@@ -234,6 +286,51 @@ func ExternalHardwareDefinitionsForTools(diskPath string, hardwareTools []string
 		)
 	}
 
+	// Pure-Go builtin workloads: either explicitly requested via --hardware-tool builtin
+	// or auto-appended on non-Windows hosts (macOS, FreeBSD, 386/arm/riscv64, offline)
+	// when default tools (sysbench / fio) are absent on the machine.
+	needBuiltinCPU := enabled[HardwareToolBuiltin] || (cfg.AllowBuiltinFallback && runtime.GOOS != "windows" && !hardwareToolAvailable(HardwareToolSysbench))
+	needBuiltinDisk := enabled[HardwareToolBuiltin] || (cfg.AllowBuiltinFallback && runtime.GOOS != "windows" && !hardwareToolAvailable(HardwareToolFio))
+
+	if needBuiltinCPU {
+		defs = append(defs,
+			Definition{Name: "CPU Single-Core (builtin-go)", Category: "CPU", Description: "pure-Go CPU prime, 1 thread", Factory: func(string) bench.Workload {
+				return builtin.NewCPUPrimeWorkload(false, 1500*time.Millisecond)
+			}},
+			Definition{Name: "CPU Multi-Core (builtin-go)", Category: "CPU", Description: "pure-Go CPU prime, all threads", Factory: func(string) bench.Workload {
+				return builtin.NewCPUPrimeWorkload(true, 1500*time.Millisecond)
+			}},
+			Definition{Name: "Memory Read Bandwidth (builtin-go)", Category: bench.CategoryMemory, Description: "pure-Go sequential memory read", Factory: func(string) bench.Workload {
+				return builtin.NewMemoryWorkload("read", 64, 1200*time.Millisecond)
+			}},
+			Definition{Name: "Memory Write Bandwidth (builtin-go)", Category: bench.CategoryMemory, Description: "pure-Go sequential memory write", Factory: func(string) bench.Workload {
+				return builtin.NewMemoryWorkload("write", 64, 1200*time.Millisecond)
+			}},
+			Definition{Name: "Memory Random Read Latency (builtin-go)", Category: bench.CategoryMemory, Description: "pure-Go 64B cache-line random read latency", Factory: func(string) bench.Workload {
+				return builtin.NewMemoryWorkload("randlat", 64, 1200*time.Millisecond)
+			}},
+		)
+	}
+	if needBuiltinDisk {
+		for _, dt := range diskTargets {
+			targetDir, targetMount := dt.Dir, dt.Label
+			defs = append(defs,
+				Definition{Name: suffixLabel("Disk 4K Random Read (builtin-go)", targetMount), Category: "Disk", Description: "pure-Go 4K random read", Factory: func(string) bench.Workload {
+					return builtin.NewDiskIOWorkload(targetDir, targetMount, "rand4kread", 64, 1500*time.Millisecond)
+				}},
+				Definition{Name: suffixLabel("Disk 4K Random Write (builtin-go)", targetMount), Category: "Disk", Description: "pure-Go 4K random write (fsync)", Factory: func(string) bench.Workload {
+					return builtin.NewDiskIOWorkload(targetDir, targetMount, "rand4kwrite", 64, 1500*time.Millisecond)
+				}},
+				Definition{Name: suffixLabel("Disk 1M Sequential Read (builtin-go)", targetMount), Category: "Disk", Description: "pure-Go 1M sequential read", Factory: func(string) bench.Workload {
+					return builtin.NewDiskIOWorkload(targetDir, targetMount, "seqread", 64, 1500*time.Millisecond)
+				}},
+				Definition{Name: suffixLabel("Disk 1M Sequential Write (builtin-go)", targetMount), Category: "Disk", Description: "pure-Go 1M sequential write (fsync)", Factory: func(string) bench.Workload {
+					return builtin.NewDiskIOWorkload(targetDir, targetMount, "seqwrite", 64, 1500*time.Millisecond)
+				}},
+			)
+		}
+	}
+
 	_ = diskPath
 	return defs
 }
@@ -249,7 +346,7 @@ func PlatformProbeDefinitions() []Definition {
 	return []Definition{{
 		Name:        "CPU Steal (/proc/stat)",
 		Category:    "CPU",
-		Description: "steal% sampled from /proc/stat over 5s",
+		Description: "steal% sampled from /proc/stat over 2s",
 		Factory: func(string) bench.Workload {
 			return &cpuStealWorkload{}
 		},
@@ -341,6 +438,8 @@ func hardwareToolAvailable(tool string) bool {
 		_, _, err = resolveAnyTool("stream", "stream_c")
 	case HardwareToolGeekbench:
 		_, _, err = resolveAnyTool("geekbench6", "geekbench5", "geekbench4", "geekbench")
+	case HardwareToolBuiltin:
+		return true
 	default:
 		return false
 	}
@@ -569,11 +668,12 @@ func firstPositiveFloat(values ...float64) float64 {
 
 // sysbenchWorkload wraps sysbench CPU benchmark.
 type sysbenchWorkload struct {
-	threads  int
-	maxPrime int
-	multi    bool
-	events   float64
-	command  string
+	threads         int
+	maxPrime        int
+	durationSeconds int
+	multi           bool
+	events          float64
+	command         string
 }
 
 func (w *sysbenchWorkload) Name() string {
@@ -605,6 +705,7 @@ func (w *sysbenchWorkload) Run(ctx context.Context) (time.Duration, int64, error
 		"cpu",
 		fmt.Sprintf("--threads=%d", w.threads),
 		fmt.Sprintf("--cpu-max-prime=%d", w.maxPrime),
+		fmt.Sprintf("--time=%d", defaultPositive(w.durationSeconds, 3)),
 		"run",
 	}
 	w.command = formatCommand(bin, args)
@@ -770,7 +871,7 @@ type cpuStealWorkload struct {
 
 func (w *cpuStealWorkload) Name() string        { return "CPU Steal (/proc/stat)" }
 func (w *cpuStealWorkload) Category() string    { return "CPU" }
-func (w *cpuStealWorkload) Description() string { return "steal% sampled from /proc/stat over 5s" }
+func (w *cpuStealWorkload) Description() string { return "steal% sampled from /proc/stat over 2s" }
 func (w *cpuStealWorkload) SkipWarmup() bool    { return true }
 func (w *cpuStealWorkload) MaxIterations() int  { return 1 }
 func (w *cpuStealWorkload) Detail() string      { return w.detailText }
@@ -788,7 +889,7 @@ func (w *cpuStealWorkload) Validate() error {
 func (w *cpuStealWorkload) Run(ctx context.Context) (time.Duration, int64, error) {
 	interval := w.interval
 	if interval <= 0 {
-		interval = 5 * time.Second
+		interval = 2 * time.Second
 	}
 	w.stealPercent = 0
 	w.totalDelta = 0
@@ -924,14 +1025,43 @@ func parseOpenSSLMRBestBPS(output string) float64 {
 	return best
 }
 
+type fioSharedScratch struct {
+	dir  string
+	path string
+}
+
+func newFioSharedScratch(dir string) *fioSharedScratch {
+	return &fioSharedScratch{dir: dir}
+}
+
+func (s *fioSharedScratch) filePath(fallbackDir string) string {
+	if s.path != "" {
+		return s.path
+	}
+	baseDir := strings.TrimSpace(s.dir)
+	if baseDir == "" {
+		baseDir = fallbackDir
+	}
+	s.path = filepath.Join(baseDir, fmt.Sprintf(".vmbench-fio-shared-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	return s.path
+}
+
+func (s *fioSharedScratch) cleanup() {
+	if s != nil && s.path != "" {
+		_ = os.Remove(s.path)
+	}
+}
+
 // fioWorkload wraps fio disk benchmark.
 type fioWorkload struct {
 	dir            string
+	mountLabel     string
 	rw             string // randread, randwrite, read, or write
 	bs             string // 1M or 4k
 	size           string // 256M
 	iodepth        int
 	runtimeSeconds int
+	sharedScratch  *fioSharedScratch
 	bwBytes        int64
 	iops           float64
 	latencyNS      float64
@@ -939,17 +1069,28 @@ type fioWorkload struct {
 	command        string
 }
 
+func (w *fioWorkload) Cleanup() {
+	if w.sharedScratch != nil {
+		w.sharedScratch.cleanup()
+	}
+}
+
 func (w *fioWorkload) Name() string {
+	var base string
 	switch w.rw {
 	case "randread":
-		return fmt.Sprintf("Disk 4K Random Read Q%d (fio)", w.iodepth)
+		base = fmt.Sprintf("Disk 4K Random Read Q%d (fio)", w.iodepth)
 	case "randwrite":
-		return fmt.Sprintf("Disk 4K Random Write Q%d (fio)", w.iodepth)
+		base = fmt.Sprintf("Disk 4K Random Write Q%d (fio)", w.iodepth)
 	case "write":
-		return fmt.Sprintf("Disk 1M Sequential Write Q%d (fio)", w.iodepth)
+		base = fmt.Sprintf("Disk 1M Sequential Write Q%d (fio)", w.iodepth)
 	default:
-		return fmt.Sprintf("Disk 1M Sequential Read Q%d (fio)", w.iodepth)
+		base = fmt.Sprintf("Disk 1M Sequential Read Q%d (fio)", w.iodepth)
 	}
+	if w.mountLabel != "" {
+		return base + " [" + w.mountLabel + "]"
+	}
+	return base
 }
 func (w *fioWorkload) Category() string { return "Disk" }
 func (w *fioWorkload) Description() string {
@@ -991,15 +1132,22 @@ func (w *fioWorkload) Run(ctx context.Context) (time.Duration, int64, error) {
 		dir = os.TempDir()
 	}
 
-	filename := filepath.Join(dir, fmt.Sprintf(".vmbench-fio-%d-%d", os.Getpid(), time.Now().UnixNano()))
-	defer os.Remove(filename)
+	unlinkFlag := "--unlink=1"
+	var filename string
+	if w.sharedScratch != nil {
+		filename = w.sharedScratch.filePath(dir)
+		unlinkFlag = "--unlink=0"
+	} else {
+		filename = filepath.Join(dir, fmt.Sprintf(".vmbench-fio-%d-%d", os.Getpid(), time.Now().UnixNano()))
+		defer os.Remove(filename)
+	}
 	args := []string{
 		"--name=vmbench", "--ioengine=" + fioIOEngine(),
 		"--rw=" + defaultString(w.rw, "read"),
 		"--bs=" + defaultString(w.bs, "1M"),
 		"--size=" + defaultString(w.size, "256M"),
 		fmt.Sprintf("--iodepth=%d", defaultPositive(w.iodepth, 1)),
-		"--direct=1", "--output-format=json", "--unlink=1",
+		"--direct=1", "--output-format=json", unlinkFlag,
 		"--group_reporting", "--eta=never",
 		"--time_based", fmt.Sprintf("--runtime=%d", runtimeSeconds),
 		"--filename=" + filename,
@@ -1107,6 +1255,7 @@ func (w *fioWorkload) isWrite() bool {
 // ddWorkload wraps dd sequential disk throughput.
 type ddWorkload struct {
 	dir           string
+	mountLabel    string
 	operation     string
 	sizeMiB       int
 	throughputMiB float64
@@ -1114,10 +1263,14 @@ type ddWorkload struct {
 }
 
 func (w *ddWorkload) Name() string {
+	base := "Disk Write (dd)"
 	if w.operation == "read" {
-		return "Disk Read (dd)"
+		base = "Disk Read (dd)"
 	}
-	return "Disk Write (dd)"
+	if w.mountLabel != "" {
+		return base + " [" + w.mountLabel + "]"
+	}
+	return base
 }
 func (w *ddWorkload) Category() string { return "Disk" }
 func (w *ddWorkload) Description() string {
@@ -1320,6 +1473,7 @@ func parseMBWMiB(output string) (float64, bool) {
 
 // geekbenchWorkload wraps optional Geekbench CPU benchmark.
 type geekbenchWorkload struct {
+	version string
 	score   float64
 	detail  string
 	command string
@@ -1341,7 +1495,16 @@ func (w *geekbenchWorkload) Throughput(int64, time.Duration) (float64, string) {
 }
 
 func (w *geekbenchWorkload) Run(ctx context.Context) (time.Duration, int64, error) {
-	bin, name, err := resolveAnyTool("geekbench6", "geekbench5", "geekbench4", "geekbench")
+	candidates := []string{"geekbench6", "geekbench5", "geekbench4", "geekbench"}
+	switch strings.TrimSpace(w.version) {
+	case "6":
+		candidates = []string{"geekbench6", "geekbench"}
+	case "5":
+		candidates = []string{"geekbench5"}
+	case "4":
+		candidates = []string{"geekbench4"}
+	}
+	bin, name, err := resolveAnyTool(candidates...)
 	if err != nil {
 		return 0, 0, fmt.Errorf("geekbench: %w", err)
 	}

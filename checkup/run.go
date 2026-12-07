@@ -5,20 +5,71 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/cloudapp3/vmbench/bench/netio"
 	"github.com/cloudapp3/vmbench/sysinfo"
 )
+
+// Swappable section runners allow deterministic concurrency/pipeline unit tests
+// without initiating real external network connections.
+var (
+	hardwareSectionRunner     = runHardwareSection
+	networkInfoSectionRunner  = runNetworkInfoSection
+	routeSectionRunner        = runRouteSection
+	pingSectionRunner         = runPingSection
+	speedSectionRunner        = runSpeedSection
+	reachabilitySectionRunner = runReachabilitySection
+	mediaSectionRunner        = runMediaSection
+)
+
+// sharedRunProbes coordinates shared network probes within one checkup.Run so
+// concurrent Stage-2 sections (such as Mail and IPQuality) never open bursts of
+// duplicate simultaneous connections to rate-limited endpoints like portquiz.net.
+type sharedRunProbes struct {
+	mailOnce    sync.Once
+	mailResults []netio.PortProbe
+}
+
+func (s *sharedRunProbes) mailPorts(ctx context.Context) []netio.PortProbe {
+	if s == nil {
+		return netio.ProbeMailPorts(ctx, nil)
+	}
+	s.mailOnce.Do(func() {
+		s.mailResults = netio.ProbeMailPorts(ctx, nil)
+	})
+	return append([]netio.PortProbe(nil), s.mailResults...)
+}
 
 func Run(ctx context.Context, opts Options) CheckupReport {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
+	// Serialize all OnEvent notifications behind a mutex so concurrent Stage-2
+	// sections and sub-item events are 100% race-free for CLI printers, TUI
+	// channels, and slice-appending test callbacks.
+	var eventMu sync.Mutex
+	rawOnEvent := opts.OnEvent
+	var safeOnEvent EventHandler
+	if rawOnEvent != nil {
+		safeOnEvent = func(ev Event) {
+			eventMu.Lock()
+			defer eventMu.Unlock()
+			rawOnEvent(ev)
+		}
+	}
+	opts.OnEvent = safeOnEvent
+
 	prepared := PrepareOptions(opts)
+	prepared.OnEvent = safeOnEvent
 	norm, configErr := NormalizeOptions(opts)
 	if configErr != nil {
 		norm = prepared
 	}
+	norm.OnEvent = safeOnEvent
+
 	report := NewCheckupReport(norm)
 	started := time.Now().UTC()
 	report.StartedAt = started
@@ -34,10 +85,10 @@ func Run(ctx context.Context, opts Options) CheckupReport {
 	}
 
 	emit := func(kind EventKind, sec SectionID, status, msg string) {
-		if opts.OnEvent == nil {
+		if safeOnEvent == nil {
 			return
 		}
-		opts.OnEvent(Event{Kind: kind, Section: sec, Status: status, Message: msg, Time: time.Now()})
+		safeOnEvent(Event{Kind: kind, Section: sec, Status: status, Message: msg, Time: time.Now()})
 	}
 	if configErr != nil {
 		message := "configuration: " + configErr.Error()
@@ -69,36 +120,97 @@ func Run(ctx context.Context, opts Options) CheckupReport {
 		emit(kind, sec, st.Status, st.Message)
 	}
 
+	// Stage 1 (Compute & Disk Isolated): Run Hardware benchmarks alone so CPU,
+	// memory bandwidth, and disk I/O measurements suffer zero interference.
 	runOne(SectionHardware, norm.Sections.Hardware,
-		func(runCtx context.Context) { runHardwareSection(runCtx, norm, &report) },
+		func(runCtx context.Context) { hardwareSectionRunner(runCtx, norm, &report) },
 		func() *SectionState { return &report.Hardware.SectionState })
 	if report.Hardware.Report != nil {
 		report.System = report.Hardware.Report.System
 	}
-	runOne(SectionNetworkInfo, norm.Sections.NetworkInfo,
-		func(runCtx context.Context) { runNetworkInfoSection(runCtx, norm, &report) },
-		func() *SectionState { return &report.NetworkInfo.SectionState })
-	runOne(SectionRoute, norm.Sections.Route,
-		func(runCtx context.Context) { runRouteSection(runCtx, norm, &report) },
-		func() *SectionState { return &report.Route.SectionState })
-	runOne(SectionPing, norm.Sections.Ping,
-		func(runCtx context.Context) { runPingSection(runCtx, norm, &report) },
-		func() *SectionState { return &report.Ping.SectionState })
+
+	// Stage 2 (Low-Bandwidth Control-Plane Wave): Run NetworkInfo, Route, Ping,
+	// IPQuality, Reachability, Mail, and Media concurrently. None of these
+	// saturate NIC bandwidth or CPU, so running them in parallel collapses 7
+	// sequential network waits into max(Stage 2) without inflating Ping/Route
+	// latency via bufferbloat. When both Mail and IPQuality are enabled, share
+	// one sequential portquiz.net sweep so portquiz.net never rate-limits bursts.
+	var shared *sharedRunProbes
+	if norm.Sections.Mail && norm.Sections.IPQuality {
+		shared = &sharedRunProbes{}
+	}
+
+	type stage2Task struct {
+		sec      SectionID
+		enabled  bool
+		fn       func(context.Context)
+		getState func() *SectionState
+	}
+	stage2 := []stage2Task{
+		{
+			sec:      SectionNetworkInfo,
+			enabled:  norm.Sections.NetworkInfo,
+			fn:       func(runCtx context.Context) { networkInfoSectionRunner(runCtx, norm, &report) },
+			getState: func() *SectionState { return &report.NetworkInfo.SectionState },
+		},
+		{
+			sec:      SectionRoute,
+			enabled:  norm.Sections.Route,
+			fn:       func(runCtx context.Context) { routeSectionRunner(runCtx, norm, &report) },
+			getState: func() *SectionState { return &report.Route.SectionState },
+		},
+		{
+			sec:      SectionPing,
+			enabled:  norm.Sections.Ping,
+			fn:       func(runCtx context.Context) { pingSectionRunner(runCtx, norm, &report) },
+			getState: func() *SectionState { return &report.Ping.SectionState },
+		},
+		{
+			sec:      SectionIPQuality,
+			enabled:  norm.Sections.IPQuality,
+			fn:       func(runCtx context.Context) { runIPQualitySectionWithShared(runCtx, norm, &report, shared) },
+			getState: func() *SectionState { return &report.IPQuality.SectionState },
+		},
+		{
+			sec:      SectionReachability,
+			enabled:  norm.Sections.Reachability,
+			fn:       func(runCtx context.Context) { reachabilitySectionRunner(runCtx, norm, &report) },
+			getState: func() *SectionState { return &report.Reachability.SectionState },
+		},
+		{
+			sec:      SectionMail,
+			enabled:  norm.Sections.Mail,
+			fn:       func(runCtx context.Context) { runMailSectionWithShared(runCtx, norm, &report, shared) },
+			getState: func() *SectionState { return &report.Mail.SectionState },
+		},
+		{
+			sec:      SectionMedia,
+			enabled:  norm.Sections.Media,
+			fn:       func(runCtx context.Context) { mediaSectionRunner(runCtx, norm, &report) },
+			getState: func() *SectionState { return &report.Media.SectionState },
+		},
+	}
+
+	var stage2WG sync.WaitGroup
+	for _, task := range stage2 {
+		if !task.enabled {
+			emit(EventSectionSkip, task.sec, "skipped", "")
+			continue
+		}
+		t := task
+		stage2WG.Add(1)
+		go func() {
+			defer stage2WG.Done()
+			runOne(t.sec, true, t.fn, t.getState)
+		}()
+	}
+	stage2WG.Wait()
+
+	// Stage 3 (Bandwidth-Saturating Isolated): Run Speed last on an idle NIC so
+	// download/upload saturation never pollutes Ping/Route RTT or drops packets.
 	runOne(SectionSpeed, norm.Sections.Speed,
-		func(runCtx context.Context) { runSpeedSection(runCtx, norm, &report) },
+		func(runCtx context.Context) { speedSectionRunner(runCtx, norm, &report) },
 		func() *SectionState { return &report.Speed.SectionState })
-	runOne(SectionIPQuality, norm.Sections.IPQuality,
-		func(runCtx context.Context) { runIPQualitySection(runCtx, norm, &report) },
-		func() *SectionState { return &report.IPQuality.SectionState })
-	runOne(SectionReachability, norm.Sections.Reachability,
-		func(runCtx context.Context) { runReachabilitySection(runCtx, norm, &report) },
-		func() *SectionState { return &report.Reachability.SectionState })
-	runOne(SectionMail, norm.Sections.Mail,
-		func(runCtx context.Context) { runMailSection(runCtx, norm, &report) },
-		func() *SectionState { return &report.Mail.SectionState })
-	runOne(SectionMedia, norm.Sections.Media,
-		func(runCtx context.Context) { runMediaSection(runCtx, norm, &report) },
-		func() *SectionState { return &report.Media.SectionState })
 
 	finished := time.Now().UTC()
 	report.FinishedAt = finished

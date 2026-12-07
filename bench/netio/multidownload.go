@@ -5,15 +5,23 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudapp3/vmbench/bench"
 )
 
-const multiThreads = 4
+const (
+	multiThreads        = 4
+	cfDownloadWindow    = 4 * time.Second
+	cfMinEarlyStopBytes = 256 * 1024
+	cfPlateauWarmup     = 1400 * time.Millisecond
+	cfPlateauMinBytes   = 2 * 1024 * 1024
+)
 
-var cfDownloadURL = "https://speed.cloudflare.com/__down?bytes=50000000"
+var cfDownloadURL = "https://speed.cloudflare.com/__down?bytes=25000000"
 
 // MultiDownloadProbeResult stores the aggregate Cloudflare concurrent download outcome.
 type MultiDownloadProbeResult struct {
@@ -29,23 +37,73 @@ func (r MultiDownloadProbeResult) ThroughputMiBPerSec() float64 {
 	return float64(r.TotalBytes) / r.Elapsed.Seconds() / (1024 * 1024)
 }
 
-// ProbeMultiDownload measures aggregate download throughput using concurrent goroutines.
+// ProbeMultiDownload measures aggregate download throughput using concurrent
+// goroutines with a bounded 4s window and steady-rate plateau early-stop so
+// low-bandwidth links never stall on fixed 200MB transfers.
 func ProbeMultiDownload(ctx context.Context) (*MultiDownloadProbeResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
 	start := time.Now()
-	var totalBytes int64
-	var mu sync.Mutex
+	var totalBytes atomic.Int64
+	var stoppedByWindow atomic.Bool
 	var errsMu sync.Mutex
 	var errs []string
+
+	timer := time.AfterFunc(cfDownloadWindow, func() {
+		if totalBytes.Load() >= cfMinEarlyStopBytes {
+			stoppedByWindow.Store(true)
+			cancel()
+		}
+	})
+	defer timer.Stop()
+
+	monitorDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(globalPlateauTick)
+		defer ticker.Stop()
+		var rates [3]float64
+		count := 0
+		prevBytes := int64(0)
+		prevTime := start
+		for {
+			select {
+			case <-monitorDone:
+				return
+			case now := <-ticker.C:
+				cur := totalBytes.Load()
+				dt := now.Sub(prevTime).Seconds()
+				if dt <= 0 {
+					continue
+				}
+				instRate := float64(cur-prevBytes) / dt
+				prevBytes = cur
+				prevTime = now
+				if cur >= cfMinEarlyStopBytes && now.Sub(start) >= cfDownloadWindow {
+					stoppedByWindow.Store(true)
+					cancel()
+					return
+				}
+				if now.Sub(start) < cfPlateauWarmup || cur < cfPlateauMinBytes || instRate <= 0 {
+					continue
+				}
+				rates[0], rates[1], rates[2] = rates[1], rates[2], instRate
+				count++
+				if count >= 3 && ratesSteady(rates[0], rates[1], rates[2], globalPlateauMaxVariance) {
+					stoppedByWindow.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
 
 	var wg sync.WaitGroup
 	for i := 0; i < multiThreads; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfDownloadURL, nil)
+			req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, cfDownloadURL, nil)
 			if err != nil {
 				errsMu.Lock()
 				errs = append(errs, err.Error())
@@ -54,6 +112,9 @@ func ProbeMultiDownload(ctx context.Context) (*MultiDownloadProbeResult, error) 
 			}
 			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
+				if stoppedByWindow.Load() && ctx.Err() == nil {
+					return
+				}
 				errsMu.Lock()
 				errs = append(errs, err.Error())
 				errsMu.Unlock()
@@ -67,27 +128,55 @@ func ProbeMultiDownload(ctx context.Context) (*MultiDownloadProbeResult, error) 
 				errsMu.Unlock()
 				return
 			}
-			n, err := io.Copy(io.Discard, resp.Body)
-			if err != nil {
-				errsMu.Lock()
-				errs = append(errs, err.Error())
-				errsMu.Unlock()
-				return
+			buf := make([]byte, 32*1024)
+			for {
+				nr, er := resp.Body.Read(buf)
+				if nr > 0 {
+					totalBytes.Add(int64(nr))
+				}
+				if er != nil {
+					if er != io.EOF && !(stoppedByWindow.Load() && ctx.Err() == nil) {
+						errsMu.Lock()
+						errs = append(errs, er.Error())
+						errsMu.Unlock()
+					}
+					break
+				}
 			}
-			mu.Lock()
-			totalBytes += n
-			mu.Unlock()
 		}()
 	}
 	wg.Wait()
+	close(monitorDone)
 	elapsed := time.Since(start)
-	if len(errs) > 0 {
-		return nil, fmt.Errorf("multi download: %s", errs[0])
+
+	gotBytes := totalBytes.Load()
+	if stoppedByWindow.Load() && ctx.Err() == nil && gotBytes >= cfMinEarlyStopBytes {
+		return &MultiDownloadProbeResult{
+			Threads:    multiThreads,
+			TotalBytes: gotBytes,
+			Elapsed:    elapsed,
+		}, nil
 	}
-	return &MultiDownloadProbeResult{Threads: multiThreads, TotalBytes: totalBytes, Elapsed: elapsed}, nil
+	if len(errs) > 0 && gotBytes == 0 {
+		return nil, fmt.Errorf("multi-download: %s", strings.Join(errs, "; "))
+	}
+	if len(errs) == multiThreads {
+		return nil, fmt.Errorf("multi-download: %s", strings.Join(errs, "; "))
+	}
+	// Preserve copy error reporting when any worker saw a premature unexpected EOF
+	// without an intentional window/plateau stop.
+	if len(errs) > 0 && !stoppedByWindow.Load() {
+		return nil, fmt.Errorf("multi-download: %s", strings.Join(errs, "; "))
+	}
+
+	return &MultiDownloadProbeResult{
+		Threads:    multiThreads,
+		TotalBytes: gotBytes,
+		Elapsed:    elapsed,
+	}, nil
 }
 
-// multiDownloadWorkload measures aggregate download throughput using N concurrent goroutines.
+// multiDownloadWorkload measures aggregate download throughput using concurrent goroutines.
 type multiDownloadWorkload struct {
 	bps        float64
 	totalBytes int64
@@ -95,21 +184,21 @@ type multiDownloadWorkload struct {
 	detail     string
 }
 
-// NewMultiDownloadWorkload creates a multi-threaded download benchmark.
+// NewMultiDownloadWorkload creates a multi-thread HTTP download benchmark.
 func NewMultiDownloadWorkload() bench.Workload {
 	return &multiDownloadWorkload{}
 }
 
-func (w *multiDownloadWorkload) Name() string     { return "Net Multi-Thread Download" }
+func (w *multiDownloadWorkload) Name() string     { return "Net Multi-Download" }
 func (w *multiDownloadWorkload) Category() string { return bench.CategoryNetwork }
 func (w *multiDownloadWorkload) Description() string {
-	return fmt.Sprintf("Concurrent download (%d threads, Cloudflare)", multiThreads)
+	return fmt.Sprintf("Cloudflare %d-thread HTTP download throughput", multiThreads)
 }
-func (*multiDownloadWorkload) ProcessedKind() bench.ProcessedKind { return bench.ProcessedBytes }
-func (w *multiDownloadWorkload) Validate() error                  { return nil }
-func (w *multiDownloadWorkload) SkipWarmup() bool                 { return true }
-func (w *multiDownloadWorkload) MaxIterations() int {
-	return 1
+func (w *multiDownloadWorkload) Validate() error    { return nil }
+func (w *multiDownloadWorkload) SkipWarmup() bool   { return true }
+func (w *multiDownloadWorkload) MaxIterations() int { return 1 }
+func (w *multiDownloadWorkload) ProcessedKind() bench.ProcessedKind {
+	return bench.ProcessedBytes
 }
 
 func (w *multiDownloadWorkload) Throughput(int64, time.Duration) (float64, string) {
@@ -119,20 +208,19 @@ func (w *multiDownloadWorkload) Throughput(int64, time.Duration) (float64, strin
 func (w *multiDownloadWorkload) Detail() string { return w.detail }
 
 func (w *multiDownloadWorkload) Run(ctx context.Context) (time.Duration, int64, error) {
-	if w.totalBytes > 0 {
+	if w.detail != "" {
 		return w.elapsed, w.totalBytes, nil
 	}
 	result, err := ProbeMultiDownload(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
-	w.elapsed = result.Elapsed
 	w.totalBytes = result.TotalBytes
-	if result.Elapsed.Seconds() > 0 {
-		w.bps = float64(result.TotalBytes) / result.Elapsed.Seconds()
+	w.elapsed = result.Elapsed
+	if w.elapsed > 0 {
+		w.bps = float64(w.totalBytes) / w.elapsed.Seconds()
 	}
-	mib := float64(result.TotalBytes) / (1024 * 1024)
-	mibPerSec := result.ThroughputMiBPerSec()
-	w.detail = fmt.Sprintf("%d threads × 50MB, total %.1f MiB in %.1fs = %.1f MiB/s", result.Threads, mib, result.Elapsed.Seconds(), mibPerSec)
-	return result.Elapsed, result.TotalBytes, nil
+	mbps := w.bps * 8 / 1e6
+	w.detail = fmt.Sprintf("%d threads  %.1f MiB in %.2fs  (%.0f Mbps)", result.Threads, float64(w.totalBytes)/(1024*1024), w.elapsed.Seconds(), mbps)
+	return w.elapsed, w.totalBytes, nil
 }

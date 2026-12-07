@@ -22,6 +22,8 @@ ARCHIVE_URL_OVERRIDE="${VMBENCH_ARCHIVE_URL:-}"
 CHECKSUMS_URL_OVERRIDE="${VMBENCH_CHECKSUMS_URL:-}"
 DOWNLOAD_HEADER_1="${VMBENCH_DOWNLOAD_HEADER_1:-}"
 DOWNLOAD_HEADER_2="${VMBENCH_DOWNLOAD_HEADER_2:-}"
+MIRROR_PREFIX="${VMBENCH_MIRROR:-}"
+MIRRORS_RAW="${VMBENCH_MIRRORS:-https://gh-proxy.com/ https://cdn.spiritlhl.net/}"
 CUSTOM_RELEASE_SOURCE=0
 
 if [ -n "$INSTALL_DIR" ]; then
@@ -847,6 +849,17 @@ while [ "$#" -gt 0 ]; do
       INSTALL_DIR_EXPLICIT=1
       INSTALL_DIR_FROM_ENV=0
       ;;
+    --mirror)
+      shift
+      [ "$#" -gt 0 ] || die "missing value for --mirror"
+      validate_option_value "--mirror" "$1"
+      MIRROR_PREFIX="${1%/}/"
+      ;;
+    --mirror=*)
+      MIRROR_PREFIX="${1#*=}"
+      validate_option_value "--mirror" "$MIRROR_PREFIX"
+      MIRROR_PREFIX="${MIRROR_PREFIX%/}/"
+      ;;
     --system)
       SYSTEM_INSTALL=1
       ;;
@@ -927,6 +940,7 @@ fi
 case "$(uname -s)" in
   Linux) OS="linux" ;;
   Darwin) OS="darwin" ;;
+  FreeBSD) OS="freebsd" ;;
   *)
     die "unsupported operating system: $(uname -s)"
     ;;
@@ -935,6 +949,9 @@ esac
 case "$(uname -m)" in
   x86_64|amd64) ARCH="amd64" ;;
   aarch64|arm64) ARCH="arm64" ;;
+  i386|i686|x86) ARCH="386" ;;
+  armv7l|armv7|armv6l|arm) ARCH="arm" ;;
+  riscv64) ARCH="riscv64" ;;
   *)
     die "unsupported architecture: $(uname -m)"
     ;;
@@ -957,15 +974,29 @@ if [ "$CUSTOM_RELEASE_SOURCE" -eq 1 ]; then
   [ -z "$DOWNLOAD_HEADER_2" ] || DOWNLOAD_CURL_ARGS+=(-H "$DOWNLOAD_HEADER_2")
 fi
 
-curl_text() {
-  curl "${CURL_ARGS[@]}" "$1"
+curl_supports_doh() {
+  curl --help all 2>/dev/null | grep -q -- "--doh-url"
 }
 
-curl_download() {
+curl_with_doh_fallback() {
+  if curl "$@"; then
+    return 0
+  fi
+  if [ "$CUSTOM_RELEASE_SOURCE" -eq 0 ] && curl_supports_doh; then
+    curl --doh-url "https://cloudflare-dns.com/dns-query" \
+      --resolve "cloudflare-dns.com:443:1.1.1.1,1.0.0.1" "$@"
+    return $?
+  fi
+  return 1
+}
+
+curl_text() {
+  curl_with_doh_fallback "${CURL_ARGS[@]}" "$1"
+}
+
+curl_download_once() {
   local url="$1"
   local output="$2"
-  # Strip the silent flag and show a progress bar instead, so a multi-MiB
-  # download is not quiet; -S stays so failures still reach the caller's die.
   local args=() a
   for a in "${DOWNLOAD_CURL_ARGS[@]}"; do
     case "$a" in
@@ -974,20 +1005,61 @@ curl_download() {
     esac
     [ -n "$a" ] && args+=("$a")
   done
-  curl "${args[@]}" -# -o "$output" "$url"
+  curl_with_doh_fallback "${args[@]}" -# -o "$output" "$url"
+}
+
+curl_download() {
+  local url="$1"
+  local output="$2"
+  if [ "$CUSTOM_RELEASE_SOURCE" -eq 1 ]; then
+    curl_download_once "$url" "$output"
+    return $?
+  fi
+  local prefixes=()
+  if [ -n "$MIRROR_PREFIX" ]; then
+    prefixes+=("$MIRROR_PREFIX")
+  fi
+  prefixes+=("")
+  local m
+  for m in $MIRRORS_RAW; do
+    [ -n "$m" ] && prefixes+=("${m%/}/")
+  done
+  local pfx candidate
+  for pfx in "${prefixes[@]}"; do
+    candidate="${pfx}${url}"
+    if curl_download_once "$candidate" "$output"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+resolve_tag_via_redirect() {
+  local pfx effective
+  for pfx in "$MIRROR_PREFIX" "" $MIRRORS_RAW; do
+    if [ -n "$pfx" ]; then pfx="${pfx%/}/"; fi
+    effective="$(curl_with_doh_fallback -fsSL -o /dev/null -w '%{url_effective}' "${pfx}https://github.com/${REPO}/releases/latest" 2>/dev/null || true)"
+    case "$effective" in
+      */releases/tag/*)
+        printf '%s\n' "${effective##*/releases/tag/}"
+        return 0
+        ;;
+    esac
+  done
+  return 1
 }
 
 if [ -z "$VERSION" ]; then
   log "Resolving latest release from ${REPO}..."
-  if ! VERSION="$(
-    curl_text "https://api.github.com/repos/${REPO}/releases/latest" \
+  VERSION="$(
+    curl_text "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
       | sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' \
-      | head -n 1
-  )"; then
-    die "failed to query latest release from ${REPO}"
+      | head -n 1 || true
+  )"
+  if [ -z "$VERSION" ] && [ "$CUSTOM_RELEASE_SOURCE" -eq 0 ]; then
+    VERSION="$(resolve_tag_via_redirect || true)"
   fi
   if [ -z "$VERSION" ]; then
-    # An empty parse after a 200 usually means an API rate-limit message body.
     if [ -z "$TOKEN" ]; then
       die "failed to resolve latest release tag (GitHub API rate limit? set GITHUB_TOKEN or GH_TOKEN)"
     fi

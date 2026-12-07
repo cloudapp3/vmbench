@@ -15,14 +15,19 @@ const (
 	// icmpEchoCount mirrors the TCP probe count so fallback rows report the
 	// same sent volume as pure TCP rows.
 	icmpEchoCount = pingProbes
-	// icmpEchoDeadline bounds the whole ping run on Linux/BusyBox (-w).
-	icmpEchoDeadline = 13 * time.Second
-	// icmpEchoDarwinTimeout bounds the whole ping run on Darwin (-t).
-	icmpEchoDarwinTimeout = 15 * time.Second
+	// icmpEchoFastInterval uses the 0.2s unprivileged Linux/macOS minimum
+	// interval so 10 echo probes finish in ~2s instead of 10-13s.
+	icmpEchoFastInterval = "0.2"
+	// icmpEchoDeadline bounds the fast ping run on Linux (-w).
+	icmpEchoDeadline = 4 * time.Second
+	// icmpEchoFallbackDeadline bounds the BusyBox/compat retry when -i 0.2 is rejected.
+	icmpEchoFallbackDeadline = 11 * time.Second
+	// icmpEchoDarwinTimeout bounds the fast ping run on Darwin (-t).
+	icmpEchoDarwinTimeout = 5 * time.Second
 	// icmpEchoOverallWait is the exec-context cap covering platforms whose
 	// flags only bound per-reply waits (Windows -w).
-	icmpEchoOverallWait   = 25 * time.Second
-	icmpEchoWindowsWaitMs = 3000
+	icmpEchoOverallWait   = 14 * time.Second
+	icmpEchoWindowsWaitMs = 1500
 )
 
 // pingReplyTimeRE matches the per-reply RTT marker across ping flavors:
@@ -71,6 +76,13 @@ func systemICMPEchoWith(ctx context.Context, host, family string, lookPath trace
 	}
 	output, runErr := run(runCtx, path, spec.args...)
 	rtts := parseICMPEchoTimes(output)
+	// Stripped BusyBox builds may reject fractional "-i 0.2"; transparently
+	// retry without "-i" when the command failed immediately with flag/usage text.
+	if len(rtts) == 0 && runErr != nil && runtime.GOOS != "windows" && looksLikeRejectedIntervalFlag(output) {
+		compat := icmpCompatCommandSpecFor(ip)
+		output, runErr = run(runCtx, path, compat.args...)
+		rtts = parseICMPEchoTimes(output)
+	}
 	if len(rtts) == 0 {
 		if runErr != nil {
 			return icmpEchoEvidence{err: fmt.Errorf("ping %s: %v: %s", spec.name, runErr, truncateTraceOutput(output))}
@@ -80,14 +92,23 @@ func systemICMPEchoWith(ctx context.Context, host, family string, lookPath trace
 	return icmpEchoEvidence{rtts: rtts, tool: spec.name}
 }
 
+func looksLikeRejectedIntervalFlag(output []byte) bool {
+	lower := strings.ToLower(string(output))
+	return strings.Contains(lower, "invalid") ||
+		strings.Contains(lower, "unrecognized") ||
+		strings.Contains(lower, "illegal option") ||
+		strings.Contains(lower, "bad timing") ||
+		strings.Contains(lower, "minimal interval") ||
+		strings.Contains(lower, "usage:")
+}
+
 type icmpCommandSpec struct {
 	name string
 	args []string
 }
 
-// icmpCommandSpecFor builds the OS-specific ping invocation for a resolved
-// target IP. The IP is passed literally so family selection cannot drift from
-// the TCP probe's resolution.
+// icmpCommandSpecFor builds the fast OS-specific ping invocation (-i 0.2 on
+// Unix) for a resolved target IP.
 func icmpCommandSpecFor(ip string) icmpCommandSpec {
 	count := strconv.Itoa(icmpEchoCount)
 	family := traceIPFamily(ip)
@@ -99,9 +120,27 @@ func icmpCommandSpecFor(ip string) icmpCommandSpec {
 		if family == "v6" {
 			name = "ping6"
 		}
-		return icmpCommandSpec{name: name, args: []string{"-c", count, "-t", strconv.Itoa(int(icmpEchoDarwinTimeout.Seconds())), ip}}
+		return icmpCommandSpec{name: name, args: []string{"-c", count, "-i", icmpEchoFastInterval, "-t", strconv.Itoa(int(icmpEchoDarwinTimeout.Seconds())), ip}}
 	}
-	args := []string{"-c", count, "-w", strconv.Itoa(int(icmpEchoDeadline.Seconds()))}
+	args := []string{"-c", count, "-i", icmpEchoFastInterval, "-w", strconv.Itoa(int(icmpEchoDeadline.Seconds()))}
+	if family == "v6" {
+		args = append(args, "-6")
+	}
+	args = append(args, ip)
+	return icmpCommandSpec{name: "ping", args: args}
+}
+
+func icmpCompatCommandSpecFor(ip string) icmpCommandSpec {
+	count := strconv.Itoa(icmpEchoCount)
+	family := traceIPFamily(ip)
+	if runtime.GOOS == "darwin" {
+		name := "ping"
+		if family == "v6" {
+			name = "ping6"
+		}
+		return icmpCommandSpec{name: name, args: []string{"-c", count, "-t", strconv.Itoa(int(icmpEchoFallbackDeadline.Seconds())), ip}}
+	}
+	args := []string{"-c", count, "-w", strconv.Itoa(int(icmpEchoFallbackDeadline.Seconds()))}
 	if family == "v6" {
 		args = append(args, "-6")
 	}
@@ -119,11 +158,11 @@ func parseICMPEchoTimes(output []byte) []time.Duration {
 			continue
 		}
 		match := pingReplyTimeRE.FindStringSubmatch(line)
-		if len(match) != 2 {
+		if match == nil {
 			continue
 		}
 		ms, err := strconv.ParseFloat(match[1], 64)
-		if err != nil || ms < 0 {
+		if err != nil {
 			continue
 		}
 		rtts = append(rtts, time.Duration(ms*float64(time.Millisecond)))

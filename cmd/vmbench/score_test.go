@@ -81,7 +81,7 @@ func TestRunScoreConsoleAndJSON(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("score exit = %d", code)
 	}
-	for _, want := range []string{"Baseline: 2026-09.1", "cpu", "disk", "web", "build", "proxy", "storage"} {
+	for _, want := range []string{"Baseline: 2026-12.1", "cpu", "disk", "web", "build", "proxy", "storage"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("console output lacks %q:\n%s", want, output)
 		}
@@ -109,7 +109,7 @@ func TestRunScoreConsoleAndJSON(t *testing.T) {
 	if assessment.ReportKind != "assessment" || assessment.SchemaVersion != 1 {
 		t.Fatalf("unexpected assessment header: %+v", assessment)
 	}
-	if assessment.Baseline.Revision != "2026-09.1" {
+	if assessment.Baseline.Revision != "2026-12.1" {
 		t.Fatalf("baseline revision = %q", assessment.Baseline.Revision)
 	}
 
@@ -128,7 +128,7 @@ func TestRunScoreRevisionPinMismatchExitsOne(t *testing.T) {
 		t.Fatalf("revision pin mismatch exit = %d, want 1", code)
 	}
 	_, code := captureStdout(t, func() int {
-		return run([]string{"score", "--baseline-rev", "2026-09.1", path})
+		return run([]string{"score", "--baseline-rev", "2026-12.1", path})
 	})
 	if code != 0 {
 		t.Fatalf("matching revision pin exit = %d, want 0", code)

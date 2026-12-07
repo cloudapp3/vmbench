@@ -3,9 +3,10 @@ package nodecatalog
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
+
+	"github.com/cloudapp3/vmbench/internal/netx"
 )
 
 // DefaultManifestURLs is the whitespace-separated ordered mirror chain used
@@ -65,7 +66,7 @@ func loadRemote(cachePath, pin string) (Loaded, error) {
 	var lastErr error
 	for i, manifestURL := range urls {
 		attemptCtx, attemptCancel := attemptContext(ctx, i, len(urls))
-		data, err := fetch(attemptCtx, http.DefaultClient, manifestURL, maxManifestBytes)
+		data, err := fetch(attemptCtx, netx.NewHTTPClient(0), manifestURL, maxManifestBytes)
 		attemptCancel()
 		if err != nil {
 			lastErr = fmt.Errorf("%s: %w", manifestURL, err)

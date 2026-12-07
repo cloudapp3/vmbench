@@ -9,24 +9,17 @@ import (
 	"github.com/cloudapp3/vmbench/i18n"
 )
 
-// MarkdownOptions selects markdown projection variants. The zero value keeps
-// the default share-friendly layout.
+// MarkdownOptions selects markdown projection variants.
 type MarkdownOptions struct {
-	// MediaFull lists every probed media service instead of the folded
-	// per-region counts + exception items view.
 	MediaFull bool
 }
 
 // WriteMarkdown writes a forum-pasteable markdown summary of a checkup run:
-// one heading per section with the section body inside a fenced code block,
-// and the media section folded to per-region counts plus exception items so
-// the paste stays readable with 200+ probed services.
+// clean summary box on top, one heading per enabled section, and folded media.
 func WriteMarkdown(w io.Writer, report CheckupReport) error {
 	return WriteMarkdownWithOptions(w, report, MarkdownOptions{})
 }
 
-// WriteMarkdownWithOptions writes the markdown summary with the selected
-// projection variants.
 func WriteMarkdownWithOptions(w io.Writer, report CheckupReport, opts MarkdownOptions) error {
 	if w == nil {
 		w = io.Discard
@@ -36,6 +29,23 @@ func WriteMarkdownWithOptions(w io.Writer, report CheckupReport, opts MarkdownOp
 	}
 	if _, err := fmt.Fprintf(w, "> %s\n\n", checkupMetaLine(report)); err != nil {
 		return err
+	}
+
+	// Render the clean 5-line plain-language Verdict Summary Box right at the top!
+	if items := BuildVerdictItems(report); len(items) > 0 {
+		if _, err := fmt.Fprintln(w, "```"); err != nil {
+			return err
+		}
+		if err := writeHumanSummaryCard(w, report); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprint(w, "```\n\n"); err != nil {
+			return err
+		}
+	} else if digest := strings.TrimSpace(OneLineDigest(report)); digest != "" {
+		if _, err := fmt.Fprintf(w, "**%s**\n\n", digest); err != nil {
+			return err
+		}
 	}
 
 	if report.Hardware.Enabled {
@@ -119,8 +129,6 @@ func WriteMarkdownWithOptions(w io.Writer, report CheckupReport, opts MarkdownOp
 	return nil
 }
 
-// writeMarkdownSection renders one section as a heading plus the section
-// body wrapped in a fenced code block.
 func writeMarkdownSection(w io.Writer, id SectionID, body func(io.Writer) error) error {
 	if _, err := fmt.Fprintf(w, "## %s\n\n", i18n.SectionLabel(string(id))); err != nil {
 		return err
@@ -135,8 +143,6 @@ func writeMarkdownSection(w io.Writer, id SectionID, body func(io.Writer) error)
 	return err
 }
 
-// checkupMetaLine renders the provenance quote: run status, preset, binary
-// version, start time, duration, and the resolved node catalog.
 func checkupMetaLine(report CheckupReport) string {
 	parts := []string{
 		fmt.Sprintf("%s: %s", i18n.T("report.checkup.status"), defaultText(report.Status, "unknown")),
@@ -145,7 +151,7 @@ func checkupMetaLine(report CheckupReport) string {
 		parts = append(parts, fmt.Sprintf("%s: %s", i18n.T("report.checkup.preset"), preset))
 	}
 	version := defaultText(report.App.Version, "unknown")
-	if commit := strings.TrimSpace(report.App.Commit); commit != "" {
+	if commit := strings.TrimSpace(report.App.Commit); commit != "" && commit != "none" {
 		version += " (" + commit + ")"
 	}
 	parts = append(parts, "vmbench "+version)
@@ -153,124 +159,84 @@ func checkupMetaLine(report CheckupReport) string {
 		parts = append(parts, report.StartedAt.UTC().Format(time.RFC3339))
 	}
 	if report.DurationMS > 0 {
-		parts = append(parts, i18n.Tf("report.markdown.duration", map[string]any{
-			"Duration": formatMarkdownDuration(report.DurationMS),
-		}))
+		dur := (time.Duration(report.DurationMS) * time.Millisecond).Round(time.Second)
+		parts = append(parts, i18n.Tf("report.markdown.duration", map[string]any{"Duration": dur.String()}))
 	}
-	if source := strings.TrimSpace(report.Config.CatalogSource); source != "" {
-		catalog := source
-		if revision := strings.TrimSpace(report.Config.CatalogRevision); revision != "" {
-			catalog += "@" + revision
+	if src := strings.TrimSpace(report.Config.CatalogSource); src != "" {
+		cat := src
+		if rev := strings.TrimSpace(report.Config.CatalogRevision); rev != "" {
+			cat += "@" + rev
 		}
-		parts = append(parts, "catalog "+catalog)
+		parts = append(parts, "catalog "+cat)
 	}
 	return strings.Join(parts, " · ")
 }
 
-// formatMarkdownDuration renders milliseconds as a compact m/h/s duration.
-func formatMarkdownDuration(ms int64) string {
-	if ms < 0 {
-		ms = 0
-	}
-	seconds := (ms + 999) / 1000
-	hours := seconds / 3600
-	seconds %= 3600
-	minutes := seconds / 60
-	seconds %= 60
-	var b strings.Builder
-	if hours > 0 {
-		fmt.Fprintf(&b, "%dh", hours)
-	}
-	if minutes > 0 || hours > 0 {
-		fmt.Fprintf(&b, "%dm", minutes)
-	}
-	fmt.Fprintf(&b, "%ds", seconds)
-	return b.String()
-}
-
-// writeMediaFoldBody prints the media section folded for sharing: aggregate
-// counts, one line per region, and only the exception services in full.
 func writeMediaFoldBody(w io.Writer, section MediaSection) error {
-	if err := writeSectionState(w, section.SectionState); err != nil {
+	if err := writeSectionStateIfAbnormal(w, section.SectionState); err != nil {
 		return err
 	}
-	result := section.Result
-	if result == nil || len(result.Items) == 0 {
+	if section.Result == nil {
 		return nil
 	}
-	if set := strings.TrimSpace(result.Set); set != "" {
-		if _, err := fmt.Fprintf(w, "%s\n", i18n.Tf("report.checkup.mediaSet", map[string]any{"Set": set})); err != nil {
-			return err
-		}
-	}
-	if _, err := fmt.Fprintf(w, "%s\n", i18n.Tf("report.markdown.mediaTotals", map[string]any{
-		"Available":  fmt.Sprintf("%d", result.Summary.Available),
-		"Restricted": fmt.Sprintf("%d", result.Summary.Restricted),
-		"Blocked":    fmt.Sprintf("%d", result.Summary.Blocked),
-		"Unknown":    fmt.Sprintf("%d", result.Summary.Unknown),
+	sum := section.Result.Summary
+	if _, err := fmt.Fprintln(w, i18n.Tf("report.markdown.mediaTotals", map[string]any{
+		"Available":  sum.Available,
+		"Restricted": sum.Restricted,
+		"Blocked":    sum.Blocked,
+		"Unknown":    sum.Unknown,
 	})); err != nil {
 		return err
 	}
-	for _, region := range mediaRegionOrder(result.Items) {
-		available, total := 0, 0
-		for _, item := range result.Items {
-			if item.Region != region {
-				continue
-			}
-			total++
-			if item.Status == "available" {
-				available++
-			}
+
+	type regionStat struct {
+		region    string
+		available int
+		total     int
+	}
+	var order []string
+	byRegion := map[string]*regionStat{}
+	var exceptions []MediaServiceResult
+	for _, item := range section.Result.Items {
+		reg := defaultText(item.Region, "other")
+		st, ok := byRegion[reg]
+		if !ok {
+			st = &regionStat{region: reg}
+			byRegion[reg] = st
+			order = append(order, reg)
 		}
-		if _, err := fmt.Fprintf(w, "%s\n", i18n.Tf("report.markdown.mediaRegion", map[string]any{
-			"Region":    defaultText(region, "-"),
-			"Available": fmt.Sprintf("%d", available),
-			"Total":     fmt.Sprintf("%d", total),
+		st.total++
+		status := mediaItemStatus(item)
+		if status == "available" || status == "restricted" {
+			st.available++
+		}
+		if status != "available" {
+			exceptions = append(exceptions, item)
+		}
+	}
+	for _, reg := range order {
+		st := byRegion[reg]
+		if _, err := fmt.Fprintln(w, i18n.Tf("report.markdown.mediaRegion", map[string]any{
+			"Region":    st.region,
+			"Available": st.available,
+			"Total":     st.total,
 		})); err != nil {
 			return err
 		}
 	}
-	exceptions := mediaExceptionItems(result.Items)
-	if len(exceptions) == 0 {
-		return nil
-	}
-	if _, err := fmt.Fprintf(w, "%s\n", i18n.T("report.markdown.mediaExceptions")); err != nil {
-		return err
-	}
-	for _, item := range exceptions {
-		line := fmt.Sprintf("  - %s [%s] %s", defaultText(item.Title, item.ID), defaultText(item.Region, "-"), mediaItemStatus(item))
-		if message := strings.TrimSpace(item.Message); message != "" {
-			line += " " + message
-		}
-		if _, err := fmt.Fprintf(w, "%s\n", line); err != nil {
+	if len(exceptions) > 0 {
+		if _, err := fmt.Fprintln(w, i18n.T("report.markdown.mediaExceptions")); err != nil {
 			return err
+		}
+		for _, item := range exceptions {
+			line := fmt.Sprintf("  %s [%s] %s", defaultText(item.Title, item.ID), defaultText(item.Region, "-"), mediaItemStatus(item))
+			if msg := strings.TrimSpace(item.Message); msg != "" {
+				line += " " + msg
+			}
+			if _, err := fmt.Fprintln(w, line); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
-}
-
-// mediaRegionOrder returns the distinct regions in first-appearance order.
-func mediaRegionOrder(items []MediaServiceResult) []string {
-	seen := make(map[string]bool, len(items))
-	order := make([]string, 0, len(items))
-	for _, item := range items {
-		if seen[item.Region] {
-			continue
-		}
-		seen[item.Region] = true
-		order = append(order, item.Region)
-	}
-	return order
-}
-
-// mediaExceptionItems returns the services worth listing individually in the
-// folded view: anything not plain-available, including restricted unlocks.
-func mediaExceptionItems(items []MediaServiceResult) []MediaServiceResult {
-	exceptions := make([]MediaServiceResult, 0)
-	for _, item := range items {
-		if item.Status != "available" || item.RawStatus == "Restricted" {
-			exceptions = append(exceptions, item)
-		}
-	}
-	return exceptions
 }

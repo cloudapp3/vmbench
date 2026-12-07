@@ -24,8 +24,8 @@ func TestNewConfigStateDefaultsToFullChecklist(t *testing.T) {
 	if row := s.currentRow(); row.kind != rowStart {
 		t.Fatalf("cursor starts on row %+v, want start", row)
 	}
-	if s.iterations != 3 || s.ipVersion != "v4" {
-		t.Fatalf("runtime defaults = %d/%s, want 3/v4", s.iterations, s.ipVersion)
+	if s.iterations != 1 || s.ipVersion != "v4" {
+		t.Fatalf("runtime defaults = %d/%s, want 1/v4", s.iterations, s.ipVersion)
 	}
 
 	// The UI no longer picks tools/providers/sets; normalization must fill
@@ -48,7 +48,7 @@ func TestNewConfigStateDefaultsToFullChecklist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runNorm.Iterations != 3 || runNorm.Engine != "external" || runNorm.Filter != "" {
+	if runNorm.Iterations != 1 || runNorm.Engine != "external" || runNorm.Filter != "" {
 		t.Fatalf("normalized run options = %+v", runNorm)
 	}
 }
@@ -157,6 +157,9 @@ func TestConfigAdvancedToggleAndCycles(t *testing.T) {
 }
 
 func TestConfigStartEmitsKindBasedOnSections(t *testing.T) {
+	// Auto-fetch disabled so enter emits the start message directly — the
+	// pre-start download chain has its own tests in tools_fetch_test.go.
+	t.Setenv("VMBENCH_NO_TOOLS_FETCH", "1")
 	// Default full checklist → checkup report.
 	m := scrollTestModel(t, pageConfig, nil)
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -189,7 +192,7 @@ func TestConfigStartEmitsKindBasedOnSections(t *testing.T) {
 	if !ok {
 		t.Fatalf("cmd() returned %T, want hardwareStartMsg", cmd())
 	}
-	if hwStart.opts.Iterations != 3 || hwStart.opts.Engine != "external" {
+	if hwStart.opts.Iterations != 1 || hwStart.opts.Engine != "external" {
 		t.Fatalf("start opts = %+v", hwStart.opts)
 	}
 	if _, isModel := updated.(Model); !isModel {
@@ -283,7 +286,7 @@ func TestCheckupDurationEstimates(t *testing.T) {
 
 	stats := historyStats{
 		avg: map[checkup.SectionID]time.Duration{
-			checkup.SectionHardware: 60 * time.Second,
+			checkup.SectionHardware: 30 * time.Second,
 			checkup.SectionSpeed:    20 * time.Second,
 		},
 		samples: 3,

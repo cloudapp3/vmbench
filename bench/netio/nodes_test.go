@@ -10,10 +10,10 @@ import (
 
 func TestDefaultNodesUseEmbeddedCatalog(t *testing.T) {
 	nodes := DefaultNodes()
-	if len(nodes) != 15 {
-		t.Fatalf("DefaultNodes() count = %d, want 15", len(nodes))
+	if len(nodes) != 18 {
+		t.Fatalf("DefaultNodes() count = %d, want 18", len(nodes))
 	}
-	if nodes[0].ID != "download-vultr-tokyo" || nodes[0].TrafficBytes != 104857600 {
+	if nodes[0].ID != "download-leaseweb-hk" || nodes[0].TrafficBytes != 33554432 {
 		t.Fatalf("DefaultNodes()[0] = %+v", nodes[0])
 	}
 }

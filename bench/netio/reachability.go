@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	reachabilityConcurrency   = 4
-	reachabilityTargetTimeout = 10 * time.Second
+	reachabilityConcurrency   = 8
+	reachabilityTargetTimeout = 4 * time.Second
 
 	ReachabilityStatusReachable   = "reachable"
 	ReachabilityStatusUnreachable = "unreachable"

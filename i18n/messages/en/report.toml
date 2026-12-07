@@ -560,3 +560,114 @@ other = "邻居明细:"
 
 [report.sh.ipv6SubnetPrefix]
 other = "IPv6 子网:"
+
+[report.ipOrigin.label]
+other = "IP Origin"
+
+[report.ipOrigin.native]
+other = "Native IP"
+
+[report.ipOrigin.broadcast]
+other = "Broadcast IP"
+
+[report.ipOrigin.anycast]
+other = "Anycast IP"
+
+[report.ipOrigin.unknown]
+other = "Unknown"
+
+[report.digest.prefix]
+other = "Digest"
+
+[report.digest.media]
+other = "Unlock {{.Available}}/{{.Total}}"
+
+[report.ping.provinceTitle]
+other = "Mainland 31-Province Large-Packet Return Delay"
+
+[report.ping.col.province]
+other = "Province"
+
+[report.ping.col.ct]
+other = "Telecom (CT)"
+
+[report.ping.col.cu]
+other = "Unicom (CU)"
+
+[report.ping.col.cm]
+other = "Mobile (CM)"
+
+[report.ping.col.probeMode]
+other = "Probe Mode"
+
+[report.ping.provinceAvg]
+other = "31-Prov Avg"
+
+[report.ipUsage.label]
+other = "IP Usage"
+
+[report.ipUsage.asnType]
+other = "ASN Type"
+
+[report.ipUsage.companyType]
+other = "Company Type"
+
+[report.ipUsage.isp]
+other = "ISP (Residential/Carrier)"
+
+[report.ipUsage.hosting]
+other = "Hosting (Datacenter)"
+
+[report.ipUsage.business]
+other = "Business (Enterprise)"
+
+[report.ipUsage.education]
+other = "Education (Academic)"
+
+[report.ipUsage.government]
+other = "Government"
+
+[report.ipUsage.mobile]
+other = "Mobile (Cellular)"
+
+[report.ipUsage.matchConsistent]
+other = "Consistent"
+
+[report.ipUsage.matchMismatch]
+other = "Mismatch"
+
+[report.ipUsage.matchPartial]
+other = "Partial"
+
+[report.ipMultiDB.col.db]
+other = "Database"
+
+[report.ipMultiDB.col.score]
+other = "Score / Verdict"
+
+[report.ipMultiDB.col.usage]
+other = "Usage (ASN/Org)"
+
+[report.ipMultiDB.col.factors]
+other = "Risk Factors"
+
+[report.ipMultiDB.flagged]
+other = "Flagged Factors"
+
+[report.speed.globalHub.hk]
+other = "Hong Kong"
+
+[report.speed.globalHub.jp]
+other = "Japan (Tokyo)"
+
+[report.speed.globalHub.sg]
+other = "Singapore"
+
+[report.speed.globalHub.us-west]
+other = "US West"
+
+[report.speed.globalHub.us-east]
+other = "US East"
+
+[report.speed.globalHub.eu]
+other = "Europe"

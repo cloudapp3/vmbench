@@ -10,12 +10,12 @@
 
 vmbench is a one-command checkup for people who buy, compare, and post about VPSes. It answers the questions you actually have about a new box:
 
-- **Did I get the hardware I paid for?** — CPU / memory / disk benchmarks via sysbench, fio, and OpenSSL (external tools only; Geekbench, dd, STREAM opt-in)
+- **Did I get the hardware I paid for?** — CPU, memory, and disk benchmarks with sysbench, fio, OpenSSL, or built-in Go workloads
 - **Is that "premium line" for real?** — China carrier / CERNET / CSTNET traceroutes with return-route line classification: 163 / 9929 / 4837 / CN2 / CMIN2 / CMI
 - **How fast is it, really?** — Cloudflare, Ookla, speedtest.cn, per-ISP China (三网) downloads, or iperf3 against your own endpoint
 - **What does it unlock?** — 200+ streaming & AI platforms (Netflix, Disney+, ChatGPT…), the globe set, everything, or by region
 - **Is the IP clean?** — reputation, DNSBL listings, and mail ports: can it send mail, or is it already burned
-- **Can I paste this to the forum without leaking my IP?** — yes: this machine's public IPv4/IPv6 are masked by default on every surface, and nothing uploads unless you run `vmbench share` yourself
+- **How do I share a report?** — The client's default masks this machine's public IPv4 and IPv6 addresses. Uploads require a share command, the `--share` flag, or TUI confirmation.
 - **Will it mess up the box?** — no: static fio/sysbench binaries land in the user cache, system packages stay untouched, and `vmbench uninstall` removes everything
 
 Drive it from the interactive TUI, the CLI, or MCP — the same normalized config behind all three. vmbench reports raw metrics and structured failures, never an invented total score; the optional `vmbench score` command derives a deterministic assessment (dimension indexes, scenario fit, coverage disclosure) from a versioned baseline, and raw measurements always remain the source of truth. Output: console / JSON / HTML / forum-ready markdown, in English and 简体中文, on Linux, macOS, and Windows.
@@ -35,6 +35,7 @@ VMBENCH_BIN_DIR="$(
 
 vmbench                          # interactive TUI: tick the tests you want, press Enter
 vmbench --json-out report.json       # plain hardware benchmark (the default run)
+vmbench --preset full            # complete checkup: all nine sections (equals the TUI default all-ticked run)
 vmbench --preset quick           # first-five-minutes check: hardware + network info + speed + IP quality
 vmbench --preset proxy           # the proxy-box question: route, ping, speed, IP quality, unlock, reachability
 vmbench --markdown report.md     # forum-pasteable report — public IP already masked
@@ -92,6 +93,8 @@ Downloads are SHA-256 verified against the release `checksums.txt`, then atomica
 | `vmbench sysinfo [--json]` | Show system information |
 | `vmbench score <report.json\|->` | Derive a deterministic assessment from a report against the versioned scoring baseline (coverage / confidence percentages plus a source backlink; uncalibrated baselines are explicitly marked provisional) |
 | `vmbench share <report.json\|->` | Project a saved report into a redacted paste and upload it to an explicitly chosen provider |
+| `vmbench score --last` / `vmbench share --last` | Assess or share the latest local history report |
+| `vmbench serve-share` | Run the report sharing service |
 | `vmbench history <command>` | Add / list / show / delete local reports |
 | `vmbench update [--check] [--version TAG]` | Self-update from GitHub Releases (SHA-256 verified) |
 | `vmbench version` | Show version |
@@ -103,7 +106,7 @@ Downloads are SHA-256 verified against the release `checksums.txt`, then atomica
 | `--iterations` | 3 | Iterations per hardware workload (1-9) |
 | `--filter` | all | Regex to select workloads |
 | `--hardware-tool` | platform default | sysbench, openssl, fio, dd, stream, mbw, geekbench, winsat, or all |
-| `--preset` | — | Scenario preset: `quick`, `website`, `proxy`, `mail` |
+| `--preset` | — | Scenario preset: `full`, `quick`, `website`, `proxy`, `mail` |
 | `--only` / `--skip` | — | Select or skip sections |
 | `--ip-version` | v4 | `v4`, `v6`, or `dual` |
 | `--speed-provider` | cloudflare | cloudflare, speedtest_net, speedtest_cn, china_isp, speedtest_isp, iperf3 |
@@ -129,17 +132,21 @@ Reports are redacted by default: this machine's public IPv4/IPv6 addresses are c
 
 ## Sharing
 
-`vmbench share <report.json|->` turns a saved run/checkup report into a paste-friendly payload and — only when you run this command — uploads it, returning a link:
+`vmbench share <report.json|->` uploads a paste-ready report and returns a link.
 
 ```bash
 vmbench share report.json --dry-run           # print the payload + redaction inventory, zero network
-vmbench share report.json                     # default chain dpaste,0x0,paste_rs with fallback
+vmbench share report.json                     # try bench_hub, dpaste, 0x0, then paste_rs
+vmbench share --last                          # share the latest local history report
+vmbench --preset full --share                 # share when the checkup finishes
 vmbench share report.json --provider 0x0      # explicit provider or fallback chain
 vmbench share report.json --format json       # upload the redacted report JSON instead of markdown
 vmbench share report.json --save-payload out.md    # keep a copy of exactly what was uploaded
 ```
 
-The payload reuses the `--markdown` projection (or `--format json` for the redacted report verbatim) and appends a footer that states what was actually redacted. Sharing is explicit-only: nothing else in vmbench — benchmark, TUI, or MCP — uploads anything. Before anything leaves the machine, the redaction inventory (which addresses and the hostname were masked) is printed to stderr so you can check it first. Beyond the report-layer IP masking, share additionally masks the structured hostname. `--redact none` keeps real addresses and prints a warning; `--media full` lists every media service instead of the folded view. Providers: `dpaste`, `0x0`, `paste_rs`, and `custom` (requires `--share-endpoint`, https only); the default chain is `dpaste,0x0,paste_rs`. Fallback moves to the next provider on network errors, 5xx responses, and 403/429 rejections (range blocks / rate limiting — no paste was created in those cases, so retrying elsewhere is safe); any other 4xx is terminal, and a payload is uploaded successfully at most once. Payloads above 512 KiB are rejected with convergence advice instead of being truncated.
+The default payload is client-redacted Markdown. With `--format json`, the hub redacts the structured report again before rendering the card. The CLI prints a redaction inventory before upload, and `--dry-run` previews the payload offline. `--redact none` preserves real addresses and prints a warning. `--media full` includes every media service.
+
+The default chain tries `bench_hub,dpaste,0x0,paste_rs`. Network errors and HTTP 5xx, 403, or 429 responses trigger fallback, as does a 404 from the hub. Set `VMBENCH_HUB_URL` to override the hub upload URL. The `custom` provider requires an HTTPS `--share-endpoint`. The upload limit is 512 KiB.
 
 ## VPS Checkup
 
@@ -157,7 +164,7 @@ The checkup keeps the YABS-style one-command experience with ECS-style modular s
 | `mail` | Sequential mail-port reachability (open / refused / timeout / error) |
 | `media` | Streaming / AI platform unlock probes (200+ services via UnlockTests) |
 
-Presets: `quick` (hardware, network_info, speed, ip_quality) · `website` (+ route, ping, reachability, mail) · `proxy` (network focus + media) · `mail`.
+Presets: `full` (all nine sections, equals the TUI default checklist) · `quick` (hardware, network_info, speed, ip_quality) · `website` (+ route, ping, reachability, mail) · `proxy` (network focus + media) · `mail`.
 
 ```bash
 vmbench --preset proxy --ip-version dual
@@ -176,7 +183,7 @@ The checkup succeeds only when every enabled section ends `status=ok`; enabled e
 Launch with `vmbench` (no arguments):
 
 - **Dashboard** with benchmark / history / sysinfo entry points; mouse clicks and wheel scrolling everywhere. The System card shows the machine's public IPv4/IPv6 with ASN org (probed async at startup, silent when offline; System Info expands to country and ISP)
-- **Config**: one page for the same normalized fields as CLI/MCP — preset pills lead with Hardware Only (the CLI default) plus Custom and the checkup presets; section toggles reveal tool, filter, speed, route, media, and IP-source cards on demand, with a live planned-duration summary, missing-tool preflight, and `1-9` section jumps
+- **Config** defaults to the full checkup with one iteration. Press `1-9` to toggle sections, `p` to cycle presets, or `c` to toggle per-carrier China speed tests.
 - **Running**: one progress page for both kinds — workload grid for hardware runs, section grid for checkup runs; `q` / `Esc` / `Ctrl+C` all open the cancel modal first, and the completed parts are saved to history automatically after a confirmed cancel
 - **Results**: cards / grouped / flat views; `d` opens per-workload detail with metrics, samples, errors, and raw tool output; finished runs are saved to history automatically, `s` writes an extra file
 - **History**: browse saved reports (time, kind, tag, ID); `Enter` reopens a run in Results or a checkup in the checkup page, `r` reloads, `d` deletes (with confirmation), `Esc` returns
@@ -197,13 +204,15 @@ CLI, TUI, and console/HTML report labels are localized in English and Simplified
 | Checkup network diagnostics | ✅ | ✅ | ⚠️ partial / environment-dependent |
 | MCP stdio server | ✅ | ✅ | ✅ |
 
-Missing `fio` or `sysbench` on a Linux host can be fixed without touching system packages:
+Missing `fio` or `sysbench` on a Linux host: benchmark/checkup runs **auto-download** the pinned static binaries before starting (no system packages, no root; on failure the run falls back to structured errors plus manual-install hints). Disable with `--no-tools-fetch` or `VMBENCH_NO_TOOLS_FETCH=1`; set `VMBENCH_TOOLS_URL` to use a mirror.
+
+Manual provisioning also works:
 
 ```sh
 vmbench tools fetch fio sysbench   # pinned static builds, SHA-256 verified, ~/.cache/vmbench/binaries
 ```
 
-Downloads come from the `tools` release assets of this repository and are verified against hashes compiled into vmbench; `--url` accepts a mirror.
+Downloads come from the `tools` release assets of this repository and are verified against hashes compiled into vmbench; both auto-download and the manual fetch honor `VMBENCH_TOOLS_URL` (an explicit `--url` still wins).
 
 Network sections depend on local routing, DNS, firewall, IPv6, and sandbox permissions; failures are recorded as structured errors instead of being hidden.
 

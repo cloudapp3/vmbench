@@ -109,6 +109,10 @@ func TestHardwareToolPreflightRespectsWorkloadFilter(t *testing.T) {
 func TestMarkdownFlagWritesRunReport(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	// This test asserts the missing-tools fallback (workloads fail, exit 3);
+	// auto-fetch must stay off or it would hit the network (and on a
+	// networked machine actually download and run fio).
+	t.Setenv("VMBENCH_NO_TOOLS_FETCH", "1")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "report.md")
 	_, code := captureStdout(t, func() int {

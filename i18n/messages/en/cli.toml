@@ -185,6 +185,9 @@ other = "suppress progress output"
 [cli.flag.autoSwap]
 other = "(Linux) low-memory geekbench runs: create a temporary swapfile without asking"
 
+[cli.flag.noToolsFetch]
+other = "disable auto-fetching missing pinned fio/sysbench before a run (VMBENCH_NO_TOOLS_FETCH works too)"
+
 [cli.flag.hardwareTool]
 other = "hardware tools (comma-separated: sysbench,openssl,fio,dd,stream,mbw,geekbench,winsat; use all for every adapter)"
 
@@ -491,9 +494,6 @@ other = "interrupted: partial results were kept (report/history written where re
 
 [cli.notice.scoreHint]
 other = "hint: vmbench score {{.Path}} derives the deterministic assessment (dimension indices, scenario fit, coverage)"
-
-[cli.notice.compareUnavailable]
-other = "note: report comparison is not enabled in this build; run `vmbench score` on each report to compare assessments"
 
 [cli.notice.missingHardwareTools]
 other = "notice: missing hardware tools: {{.Tools}}; affected workloads will be recorded as structured errors"
@@ -810,6 +810,15 @@ other = "installed {{.Tool}} {{.Version}} -> {{.Path}}"
 [cli.tools.fetchFail]
 other = "error: fetch {{.Tool}}: {{.Err}}"
 
+[cli.autofetch.start]
+other = "notice: auto-fetching missing tools ({{.Tools}}); pinned static builds, user cache, no system packages"
+
+[cli.autofetch.installed]
+other = "installed {{.Tool}} {{.Version}} ({{.Bytes}}) -> {{.Path}}"
+
+[cli.autofetch.fallback]
+other = "continuing without them; affected workloads will be recorded as structured errors"
+
 [cli.error.toolsUnknownCommand]
 other = "error: unknown tools command: {{.Command}}"
 
@@ -957,3 +966,68 @@ other = "Veto"
 [cli.score.warnings]
 other = "Warnings"
 
+[cli.usage.cmdServeShare]
+other = "run the self-hosted report card viewer (bench.bestcheapvps.org)"
+
+[cli.usage.serveShareDetail]
+other = "Run an HTTP viewer that accepts redacted vmbench shares, renders clean web report cards at /r/<id> cross-linking VPSHub and IP-VPSMarket, and serves install.sh at /sh."
+
+[cli.flag.benchShare]
+other = "upload redacted report after completion and print share URL"
+
+[cli.flag.shareLast]
+other = "share the most recent report stored in local history"
+
+[cli.flag.scoreLast]
+other = "evaluate the most recent report stored in local history"
+
+[cli.flag.geekbenchVersion]
+other = "pin Geekbench major version when enabled (4, 5, or 6)"
+
+[cli.flag.serveListen]
+other = "HTTP listen address for serve-share"
+
+[cli.flag.serveStoreDir]
+other = "directory where redacted share reports are stored"
+
+[cli.flag.servePublicURL]
+other = "canonical public base URL used in returned share links"
+
+[cli.flag.serveInstallScript]
+other = "optional local install.sh path served at /sh"
+
+[cli.flag.serveVPSHubURL]
+other = "VPSHub comparison directory URL shown on report cards"
+
+[cli.flag.serveIPHubURL]
+other = "IP-VPSMarket ASN/BGP lookup URL shown on report cards"
+
+[cli.error.lastConflictsWithPath]
+other = "error: --last cannot be combined with an explicit report path"
+
+[cli.error.historyEmptyForLast]
+other = "error: no saved history reports found; run a benchmark with --save-history or via the TUI first"
+
+[cli.error.badGeekbenchVersion]
+other = "error: unknown --geekbench-version {{.Value}} (valid: 4, 5, 6)"
+
+[cli.error.shareEndpointRequiresShare]
+other = "error: --share-endpoint requires --share"
+
+[cli.notice.usingLatestHistory]
+other = "Using latest history report: {{.ID}}"
+
+[cli.notice.hardwareOnlyShareHint]
+other = "Tip: running hardware-only benchmark. Add --preset full for a complete 9-section VPS checkup."
+
+[cli.share.resultURL]
+other = "Share URL"
+
+[cli.flag.pingScope]
+other = "Ping target scope: core (hubs), provinces (Mainland 31-province 1360B matrix), or all"
+
+[cli.error.badPingScope]
+other = "error: unknown --ping-scope {{.Value}} (valid: core, provinces, all)"
+
+[cli.flag.verbose]
+other = "Show raw diagnostic columns and full command invocations"

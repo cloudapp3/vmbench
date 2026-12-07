@@ -6,214 +6,259 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cloudapp3/vmbench/bench/netio"
 	"github.com/cloudapp3/vmbench/i18n"
 )
 
 func writeNetworkInfoConsole(w io.Writer, section NetworkInfoSection) error {
+	return writeNetworkInfoConsoleWithOptions(w, section, false)
+}
+
+func writeNetworkInfoConsoleWithOptions(w io.Writer, section NetworkInfoSection, verbose bool) error {
 	if _, err := writeSectionBanner(w, SectionNetworkInfo); err != nil {
 		return err
 	}
-	return writeNetworkInfoBody(w, section)
+	return writeNetworkInfoBodyWithOptions(w, section, verbose)
 }
 
-// writeNetworkInfoBody prints the network info section content.
 func writeNetworkInfoBody(w io.Writer, section NetworkInfoSection) error {
-	if err := writeSectionState(w, section.SectionState); err != nil {
+	return writeNetworkInfoBodyWithOptions(w, section, false)
+}
+
+// writeNetworkInfoBodyWithOptions prints clean human-focused network identity
+// lines while hiding internal provider plumbing unless a provider failed or verbose is set.
+func writeNetworkInfoBodyWithOptions(w io.Writer, section NetworkInfoSection, verbose bool) error {
+	if err := writeSectionStateIfAbnormal(w, section.SectionState); err != nil {
 		return err
 	}
 	if section.Result == nil {
 		return nil
 	}
+	zh := i18n.Lang() == "zh-CN"
+	res := section.Result
 
-	if len(section.Result.LocalGlobalAddresses) > 0 {
-		headers := []string{i18n.T("report.checkup.col.localInterface"), i18n.T("report.checkup.col.ipVersion"), i18n.T("report.checkup.col.address"), i18n.T("report.checkup.col.private")}
-		rows := make([][]string, 0, len(section.Result.LocalGlobalAddresses))
-		for _, item := range section.Result.LocalGlobalAddresses {
-			rows = append(rows, []string{item.Interface, item.IPVersion, item.Address, fmt.Sprintf("%t", item.Private)})
+	// 1. Public IPv4 / IPv6 clean summary lines
+	for _, pub := range []*PublicIPIdentity{res.PublicIPv4, res.PublicIPv6} {
+		if pub == nil {
+			continue
 		}
-		if err := writeGrid(w, headers, rows); err != nil {
-			return err
+		asn := "-"
+		if pub.ASN > 0 {
+			asn = "AS" + strconv.FormatInt(pub.ASN, 10)
 		}
-	}
-
-	public := make([]*PublicIPIdentity, 0, 2)
-	if section.Result.PublicIPv4 != nil {
-		public = append(public, section.Result.PublicIPv4)
-	}
-	if section.Result.PublicIPv6 != nil {
-		public = append(public, section.Result.PublicIPv6)
-	}
-	if len(public) > 0 {
-		headers := []string{i18n.T("report.checkup.col.publicIP"), i18n.T("report.checkup.col.version"), i18n.T("report.checkup.col.asn"), i18n.T("report.checkup.col.country"), i18n.T("report.checkup.col.organization")}
-		rows := make([][]string, 0, len(public))
-		for _, item := range public {
-			asn := "-"
-			if item.ASN > 0 {
-				asn = "AS" + strconv.FormatInt(item.ASN, 10)
-			}
-			rows = append(rows, []string{
-				item.IP,
-				item.IPVersion,
-				asn,
-				defaultText(item.CountryCode, item.Country),
-				defaultText(item.Org, item.ISP),
-			})
+		label := "  IPv4 出口  "
+		if strings.Contains(pub.IPVersion, "6") {
+			label = "  IPv6 出口  "
 		}
-		if err := writeGrid(w, headers, rows); err != nil {
+		if !zh {
+			label = fmt.Sprintf("  Public %-4s", strings.ToUpper(pub.IPVersion))
+		}
+		if _, err := fmt.Fprintf(w, "%s %s · %s %s · %s\n",
+			label,
+			defaultText(pub.IP, "-"),
+			asn,
+			defaultText(pub.Org, defaultText(pub.ISP, "-")),
+			defaultText(pub.CountryCode, defaultText(pub.Country, "-")),
+		); err != nil {
 			return err
 		}
 	}
 
-	if len(section.Result.NAT) > 0 {
-		headers := []string{i18n.T("report.checkup.col.nat"), i18n.T("report.checkup.col.status"), i18n.T("report.checkup.col.publicIP"), i18n.T("report.checkup.col.localIP"), i18n.T("report.checkup.col.reason")}
-		rows := make([][]string, 0, len(section.Result.NAT))
-		for _, item := range section.Result.NAT {
-			rows = append(rows, []string{
-				item.IPVersion,
-				item.Status,
-				defaultText(item.PublicIP, "-"),
-				defaultText(item.LocalIP, "-"),
-				defaultText(item.Reason, "-"),
-			})
+	// 2. Origin Verdict (Native / Broadcast / Anycast)
+	if ov := res.OriginVerdict; ov != nil && ov.Kind != "" {
+		dot := "●"
+		if ov.Kind != netio.IPOriginNative {
+			dot = "◐"
 		}
-		if err := writeGrid(w, headers, rows); err != nil {
+		if _, err := fmt.Fprintf(w, "  %s    %s %s (%s)\n",
+			i18n.T("report.ipOrigin.label"),
+			dot,
+			ov.DisplayLabel(),
+			humanizeOriginReason(ov, zh),
+		); err != nil {
 			return err
 		}
 	}
 
-	if stun := section.Result.STUNNAT; stun != nil {
-		if _, err := fmt.Fprintf(w, "%s %s (%s %s", i18n.T("report.sh.stunPrefix"), defaultText(stun.NATType, i18n.T("report.sh.inconclusive")), i18n.T("report.checkup.stateStatus"), stun.Status); err != nil {
-			return err
-		}
-		if stun.MappingBehavior != "" {
-			if _, err := fmt.Fprintf(w, ", %s %s", i18n.T("report.sh.mapping"), stun.MappingBehavior); err != nil {
-				return err
+	// 3. NAT & STUN concise human line
+	if len(res.NAT) > 0 || res.STUNNAT != nil {
+		var natParts []string
+		for _, item := range res.NAT {
+			if zh {
+				switch item.Status {
+				case "direct":
+					natParts = append(natParts, fmt.Sprintf("%s 公网直连 (网卡直绑)", strings.ToUpper(item.IPVersion)))
+				case "translated":
+					natParts = append(natParts, fmt.Sprintf("%s NAT 转发 (内网 %s, translated)", strings.ToUpper(item.IPVersion), defaultText(item.LocalIP, "-")))
+				default:
+					natParts = append(natParts, fmt.Sprintf("%s %s", strings.ToUpper(item.IPVersion), item.Status))
+				}
+			} else {
+				natParts = append(natParts, fmt.Sprintf("%s %s (%s)", strings.ToUpper(item.IPVersion), item.Status, defaultText(item.LocalIP, "direct")))
 			}
 		}
-		if stun.FilteringBehavior != "" {
-			if _, err := fmt.Fprintf(w, ", %s %s", i18n.T("report.sh.filtering"), stun.FilteringBehavior); err != nil {
-				return err
+		if stun := res.STUNNAT; stun != nil && stun.NATType != "" {
+			stunText := "STUN " + stun.NATType
+			if stun.MappingBehavior != "" {
+				stunText += " (" + stun.MappingBehavior + ")"
 			}
+			natParts = append(natParts, stunText)
 		}
-		if stun.Hairpin != "" {
-			if _, err := fmt.Fprintf(w, ", %s %s", i18n.T("report.sh.hairpin"), stun.Hairpin); err != nil {
-				return err
+		if len(natParts) > 0 {
+			lbl := "  NAT 架构   "
+			if !zh {
+				lbl = "  NAT Mode   "
 			}
-		}
-		if _, err := fmt.Fprintln(w, ")"); err != nil {
-			return err
-		}
-		if message := strings.TrimSpace(stun.Message); message != "" {
-			if _, err := fmt.Fprintf(w, "%s %s\n", i18n.T("report.sh.stunDetail"), message); err != nil {
+			if _, err := fmt.Fprintf(w, "%s %s\n", lbl, strings.Join(natParts, " · ")); err != nil {
 				return err
 			}
 		}
 	}
 
-	if bgp := section.Result.IPBGP; bgp != nil {
-		if _, err := fmt.Fprintf(w, "%s %s %s (%s %s", i18n.T("report.sh.bgpPrefix"), defaultText(bgp.ASN, "-"), defaultText(bgp.NetworkName, ""), i18n.T("report.checkup.stateStatus"), bgp.Status); err != nil {
-			return err
+	// 4. BGP, RIR & Upstreams (concise human line + top upstreams)
+	if bgp := res.IPBGP; bgp != nil && (bgp.ASN != "" || len(bgp.Relationships) > 0) {
+		var bgpMeta []string
+		if bgp.ASN != "" {
+			bgpMeta = append(bgpMeta, strings.TrimSpace(bgp.ASN+" "+bgp.NetworkName))
 		}
 		if len(bgp.Prefixes) > 0 {
-			if _, err := fmt.Fprintf(w, ", %s %s", i18n.T("report.sh.prefix"), strings.Join(bgp.Prefixes, " ")); err != nil {
-				return err
-			}
+			bgpMeta = append(bgpMeta, bgp.Prefixes[0])
 		}
 		if bgp.RIR != "" {
-			if _, err := fmt.Fprintf(w, ", %s", bgp.RIR); err != nil {
-				return err
-			}
+			bgpMeta = append(bgpMeta, bgp.RIR)
 		}
 		if bgp.RegistrationDate != "" {
-			if _, err := fmt.Fprintf(w, ", %s %s", i18n.T("report.sh.registered"), bgp.RegistrationDate); err != nil {
-				return err
+			if zh {
+				bgpMeta = append(bgpMeta, "注册于 "+bgp.RegistrationDate)
+			} else {
+				bgpMeta = append(bgpMeta, "Reg "+bgp.RegistrationDate)
 			}
 		}
 		if bgp.Tier1Upstreams > 0 {
-			if _, err := fmt.Fprintf(w, ", %s %d", i18n.T("report.sh.tier1Upstreams"), bgp.Tier1Upstreams); err != nil {
-				return err
+			if zh {
+				bgpMeta = append(bgpMeta, fmt.Sprintf("直连 %d 家 Tier-1 国际骨干", bgp.Tier1Upstreams))
+			} else {
+				bgpMeta = append(bgpMeta, fmt.Sprintf("%d Tier-1 upstreams", bgp.Tier1Upstreams))
 			}
 		}
-		if _, err := fmt.Fprintln(w, ")"); err != nil {
+		lbl := "  BGP 归属   "
+		if !zh {
+			lbl = "  BGP Route  "
+		}
+		if _, err := fmt.Fprintf(w, "%s %s\n", lbl, strings.Join(bgpMeta, " · ")); err != nil {
 			return err
 		}
-		if message := strings.TrimSpace(bgp.Message); message != "" {
-			if _, err := fmt.Fprintf(w, "%s %s\n", i18n.T("report.sh.bgpDetail"), message); err != nil {
+
+		// Summarize upstreams/IXPs in 1-2 clean lines instead of a sprawling 20-row table!
+		var upstreams, ixps []string
+		for _, rel := range bgp.Relationships {
+			tag := strings.TrimSpace(rel.ASN + " " + rel.Name)
+			if rel.Tier1 {
+				tag += "[T1]"
+			}
+			switch strings.ToLower(rel.Kind) {
+			case "upstream", "transit":
+				if len(upstreams) < 6 {
+					upstreams = append(upstreams, tag)
+				}
+			case "ixp", "ix":
+				if len(ixps) < 5 {
+					ixps = append(ixps, defaultText(rel.Name, tag))
+				}
+			}
+		}
+		if len(upstreams) > 0 {
+			uLbl := "  上游运营商 "
+			if !zh {
+				uLbl = "  Upstreams  "
+			}
+			if _, err := fmt.Fprintf(w, "%s %s\n", uLbl, strings.Join(upstreams, "  ·  ")); err != nil {
 				return err
 			}
 		}
-		if len(bgp.Relationships) > 0 {
-			headers := []string{i18n.T("report.checkup.col.relationship"), i18n.T("report.checkup.col.asn"), i18n.T("report.checkup.col.name"), i18n.T("report.checkup.col.source")}
-			rows := make([][]string, 0, len(bgp.Relationships))
-			for _, rel := range bgp.Relationships {
-				name := rel.Name
-				if rel.Tier1 {
-					name = name + " [Tier1]"
-				}
-				rows = append(rows, []string{defaultText(rel.Kind, "-"), defaultText(rel.ASN, "-"), defaultText(name, "-"), defaultText(rel.Source, "-")})
+		if len(ixps) > 0 {
+			xLbl := "  接入交换中心"
+			if !zh {
+				xLbl = "  IXP Peers  "
 			}
-			if err := writeGrid(w, headers, rows); err != nil {
+			if _, err := fmt.Fprintf(w, "%s %s\n", xLbl, strings.Join(ixps, "  ·  ")); err != nil {
 				return err
 			}
 		}
 	}
 
-	if neighbors := section.Result.CIDRNeighbors; neighbors != nil {
-		if _, err := fmt.Fprintf(w, "%s: ", i18n.T("report.sh.activeNeighborsPrefix")); err != nil {
-			return err
-		}
-		parts := make([]string, 0, 2)
+	// 5. Active Neighbors & IPv6 Prefix
+	if neighbors := res.CIDRNeighbors; neighbors != nil && (neighbors.SubnetActive > 0 || neighbors.PrefixActive > 0) {
+		var parts []string
 		if neighbors.SubnetActive > 0 {
-			parts = append(parts, i18n.Tf("report.sh.neighborsSubnet", map[string]any{"Active": fmt.Sprintf("%d", neighbors.SubnetActive), "Total": fmt.Sprintf("%d", neighbors.SubnetTotal), "Prefix": neighbors.SubnetPrefix}))
+			if zh {
+				parts = append(parts, fmt.Sprintf("%s 同段活跃 %d/%d 台", neighbors.SubnetPrefix, neighbors.SubnetActive, neighbors.SubnetTotal))
+			} else {
+				parts = append(parts, fmt.Sprintf("%s active %d/%d", neighbors.SubnetPrefix, neighbors.SubnetActive, neighbors.SubnetTotal))
+			}
 		}
 		if neighbors.PrefixActive > 0 && neighbors.AnnouncedPrefix != neighbors.SubnetPrefix {
-			parts = append(parts, i18n.Tf("report.sh.neighborsAnnounced", map[string]any{"Active": fmt.Sprintf("%d", neighbors.PrefixActive), "Total": fmt.Sprintf("%d", neighbors.PrefixTotal), "Prefix": neighbors.AnnouncedPrefix}))
+			if zh {
+				parts = append(parts, fmt.Sprintf("%s 宣告段活跃 %d/%d", neighbors.AnnouncedPrefix, neighbors.PrefixActive, neighbors.PrefixTotal))
+			} else {
+				parts = append(parts, fmt.Sprintf("%s announced %d/%d", neighbors.AnnouncedPrefix, neighbors.PrefixActive, neighbors.PrefixTotal))
+			}
 		}
-		if len(parts) > 0 {
-			if _, err := fmt.Fprintf(w, "%s (%s %s)\n", strings.Join(parts, " · "), i18n.T("report.checkup.stateStatus"), neighbors.Status); err != nil {
-				return err
-			}
-		} else {
-			if _, err := fmt.Fprintf(w, "%s (%s %s)\n", i18n.T("report.sh.unavailable"), i18n.T("report.checkup.stateStatus"), neighbors.Status); err != nil {
-				return err
-			}
-			if message := strings.TrimSpace(neighbors.Message); message != "" {
-				if _, err := fmt.Fprintf(w, "%s %s\n", i18n.T("report.sh.neighborsDetail"), message); err != nil {
-					return err
-				}
-			}
+		nLbl := "  同段邻居   "
+		if !zh {
+			nLbl = "  Neighbors  "
+		}
+		if _, err := fmt.Fprintf(w, "%s %s\n", nLbl, strings.Join(parts, " · ")); err != nil {
+			return err
+		}
+	}
+	if subnet := res.IPv6Subnet; subnet != nil && subnet.Status == "ok" && subnet.PrefixLength > 0 {
+		sLbl := "  IPv6 分配  "
+		if !zh {
+			sLbl = "  IPv6 Block "
+		}
+		if _, err := fmt.Fprintf(w, "%s /%d (%s)\n", sLbl, subnet.PrefixLength, subnet.Address); err != nil {
+			return err
 		}
 	}
 
-	if subnet := section.Result.IPv6Subnet; subnet != nil {
-		if subnet.Status == "ok" {
-			if _, err := fmt.Fprintf(w, "%s /%d (%s)\n", i18n.T("report.sh.ipv6SubnetPrefix"), subnet.PrefixLength, subnet.Address); err != nil {
-				return err
-			}
-		} else if subnet.Status != "unsupported" {
-			if _, err := fmt.Fprintf(w, "%s %s (%s)\n", i18n.T("report.sh.ipv6SubnetPrefix"), subnet.Status, defaultText(subnet.Message, subnet.Address)); err != nil {
-				return err
+	// 6. Only print failed providers (or all providers when verbose is true).
+	var failedProviders []string
+	for _, item := range res.Providers {
+		if verbose || (item.Status != "ok" && item.Status != "skipped") {
+			if item.Error != "" {
+				failedProviders = append(failedProviders, fmt.Sprintf("%s (%s)", item.ID, item.Error))
+			} else {
+				failedProviders = append(failedProviders, fmt.Sprintf("%s=%s", item.ID, item.Status))
 			}
 		}
 	}
-
-	if len(section.Result.Providers) > 0 {
-		headers := []string{i18n.T("report.checkup.col.provider"), i18n.T("report.checkup.col.kind"), i18n.T("report.checkup.col.version"), i18n.T("report.checkup.col.status"), i18n.T("report.checkup.col.error")}
-		rows := make([][]string, 0, len(section.Result.Providers))
-		for _, item := range section.Result.Providers {
-			rows = append(rows, []string{
-				item.ID,
-				item.Kind,
-				defaultText(item.IPVersion, "-"),
-				item.Status,
-				defaultText(item.Error, "-"),
-			})
+	if len(failedProviders) > 0 {
+		pLbl := "  异常探测源 "
+		if !zh {
+			pLbl = "  Providers  "
 		}
-		if err := writeGrid(w, headers, rows); err != nil {
+		if _, err := fmt.Fprintf(w, "%s %s\n", pLbl, strings.Join(failedProviders, ", ")); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+var telegramDCLocationsZH = map[string]string{
+	"telegram_dc1": "DC1 美东(迈阿密)",
+	"telegram_dc2": "DC2 欧洲(阿姆斯特丹)",
+	"telegram_dc3": "DC3 美东(迈阿密)",
+	"telegram_dc4": "DC4 欧洲(阿姆斯特丹)",
+	"telegram_dc5": "DC5 亚太(新加坡)",
+}
+
+var telegramDCLocationsEN = map[string]string{
+	"telegram_dc1": "DC1 Miami",
+	"telegram_dc2": "DC2 Amsterdam",
+	"telegram_dc3": "DC3 Miami",
+	"telegram_dc4": "DC4 Amsterdam",
+	"telegram_dc5": "DC5 Singapore",
 }
 
 func writeReachabilityConsole(w io.Writer, section ReachabilitySection) error {
@@ -223,31 +268,78 @@ func writeReachabilityConsole(w io.Writer, section ReachabilitySection) error {
 	return writeReachabilityBody(w, section)
 }
 
-// writeReachabilityBody prints the reachability section content.
+// writeReachabilityBody renders websites and Telegram DCs as scannable human
+// summaries (highlighting the lowest-latency Telegram DC) instead of an 8-column raw URL table.
 func writeReachabilityBody(w io.Writer, section ReachabilitySection) error {
-	if err := writeSectionState(w, section.SectionState); err != nil {
+	if err := writeSectionStateIfAbnormal(w, section.SectionState); err != nil {
 		return err
 	}
 	if len(section.Results) == 0 {
 		return nil
 	}
-	headers := []string{i18n.T("report.checkup.col.target"), i18n.T("report.checkup.col.category"), i18n.T("report.checkup.col.protocol"), i18n.T("report.checkup.col.endpoint"), i18n.T("report.checkup.col.status"), i18n.T("report.checkup.col.latency"), i18n.T("report.checkup.col.http"), i18n.T("report.checkup.col.error")}
-	rows := make([][]string, 0, len(section.Results))
+	zh := i18n.Lang() == "zh-CN"
+
+	var webParts, tgParts []string
+	bestTGName := ""
+	bestTGMs := 0.0
+
 	for _, item := range section.Results {
-		httpStatus := "-"
-		if item.HTTPStatus > 0 {
-			httpStatus = strconv.Itoa(item.HTTPStatus)
+		ok := strings.EqualFold(item.Status, netio.ReachabilityStatusReachable)
+		if item.Category == "telegram" {
+			label := item.ID
+			if zh {
+				if v, found := telegramDCLocationsZH[item.ID]; found {
+					label = v
+				}
+			} else if v, found := telegramDCLocationsEN[item.ID]; found {
+				label = v
+			}
+			if ok {
+				tgParts = append(tgParts, fmt.Sprintf("%s %.1f ms ✓", label, item.LatencyMs))
+				if bestTGName == "" || (item.LatencyMs > 0 && item.LatencyMs < bestTGMs) {
+					bestTGName = label
+					bestTGMs = item.LatencyMs
+				}
+			} else {
+				tgParts = append(tgParts, fmt.Sprintf("%s ✗(%s)", label, defaultText(item.Error, item.Status)))
+			}
+			continue
 		}
-		rows = append(rows, []string{
-			item.ID,
-			item.Category,
-			item.Protocol,
-			item.Endpoint,
-			item.Status,
-			formatMaybeFloat(item.LatencyMs, "ms"),
-			httpStatus,
-			defaultText(item.Error, "-"),
-		})
+
+		// Website targets: include endpoint in non-zh or compact title + endpoint domain
+		title := strings.Title(item.ID)
+		if !zh && item.Endpoint != "" {
+			title = fmt.Sprintf("%s (%s)", item.ID, item.Endpoint)
+		}
+		if ok {
+			webParts = append(webParts, fmt.Sprintf("%s %.1f ms ✓", title, item.LatencyMs))
+		} else {
+			webParts = append(webParts, fmt.Sprintf("%s ✗(%s)", title, defaultText(item.Error, item.Status)))
+		}
 	}
-	return writeGrid(w, headers, rows)
+
+	if len(webParts) > 0 {
+		lbl := "  国际站点   "
+		if !zh {
+			lbl = "  Websites   "
+		}
+		if _, err := fmt.Fprintf(w, "%s %s\n", lbl, strings.Join(webParts, "  ·  ")); err != nil {
+			return err
+		}
+	}
+	if len(tgParts) > 0 {
+		lbl := "  Telegram   "
+		bestSuffix := ""
+		if bestTGName != "" {
+			if zh {
+				bestSuffix = fmt.Sprintf("  [最快: %s %.1f ms]", bestTGName, bestTGMs)
+			} else {
+				bestSuffix = fmt.Sprintf("  [Fastest: %s %.1f ms]", bestTGName, bestTGMs)
+			}
+		}
+		if _, err := fmt.Fprintf(w, "%s %s%s\n", lbl, strings.Join(tgParts, "  ·  "), bestSuffix); err != nil {
+			return err
+		}
+	}
+	return nil
 }

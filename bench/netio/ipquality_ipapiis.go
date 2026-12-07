@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/cloudapp3/vmbench/internal/netx"
 )
 
 // IPAPIISInfo stores the ipapi.is ownership cross-check evidence.
@@ -17,14 +19,18 @@ import (
 // this source contributes ownership corroboration (company, ASN, bogon
 // status) instead of risk scoring.
 type IPAPIISInfo struct {
-	Source    string `json:"source"`
-	Supported bool   `json:"supported"`
-	IP        string `json:"ip,omitempty"`
-	Company   string `json:"company,omitempty"`
-	ASN       string `json:"asn,omitempty"`
-	Location  string `json:"location,omitempty"`
-	IsBogon   bool   `json:"is_bogon,omitempty"`
-	Message   string `json:"message,omitempty"`
+	Source         string `json:"source"`
+	Supported      bool   `json:"supported"`
+	IP             string `json:"ip,omitempty"`
+	RIR            string `json:"rir,omitempty"`
+	Company        string `json:"company,omitempty"`
+	CompanyCountry string `json:"company_country,omitempty"`
+	ASN            string `json:"asn,omitempty"`
+	ASNCountry     string `json:"asn_country,omitempty"`
+	Location       string `json:"location,omitempty"`
+	IsAnycast      bool   `json:"is_anycast,omitempty"`
+	IsBogon        bool   `json:"is_bogon,omitempty"`
+	Message        string `json:"message,omitempty"`
 }
 
 // CrossCheck compares the ipapi.is ownership evidence with the primary
@@ -82,7 +88,7 @@ func queryIPAPIIS(ctx context.Context, ip string) *IPAPIISInfo {
 		return info
 	}
 	req.Header.Set("User-Agent", ua)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netx.NewHTTPClient(10 * time.Second).Do(req)
 	if err != nil {
 		info.Message = err.Error()
 		return info
@@ -104,8 +110,29 @@ func queryIPAPIIS(ctx context.Context, ip string) *IPAPIISInfo {
 	}
 	info.Supported = true
 	info.IP = jsonStringValue(data, "ip")
+	info.RIR = jsonStringValue(data, "rir")
+	info.IsAnycast = jsonBoolValue(data, "is_anycast")
 	info.Company = jsonStringValue(data, "company", "company_name")
 	info.ASN = jsonStringValue(data, "asn", "asn_org")
+	if compMap, ok := data["company"].(map[string]any); ok {
+		if info.Company == "" {
+			info.Company = jsonStringValue(compMap, "name")
+		}
+		info.CompanyCountry = jsonStringValue(compMap, "country")
+	}
+	if asnMap, ok := data["asn"].(map[string]any); ok {
+		if info.ASN == "" {
+			num := jsonStringValue(asnMap, "asn")
+			org := jsonStringValue(asnMap, "org")
+			if num != "" {
+				info.ASN = strings.TrimSpace("AS" + num + " " + org)
+			}
+		}
+		info.ASNCountry = jsonStringValue(asnMap, "country")
+		if info.RIR == "" {
+			info.RIR = jsonStringValue(asnMap, "rir")
+		}
+	}
 	info.IsBogon = jsonBoolValue(data, "is_bogon")
 	city := jsonStringValue(data, "city")
 	country := jsonStringValue(data, "country")

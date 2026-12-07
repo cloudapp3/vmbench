@@ -19,14 +19,16 @@ const (
 
 // Options controls vmbench execution.
 type Options struct {
-	DiskPath      string
-	TraceTarget   string
-	Timeout       time.Duration
-	Iterations    int
-	Filter        string
-	OnEvent       EventHandler
-	Engine        string   // "external"; legacy "native"/"full" values are treated as external
-	HardwareTools []string // external hardware tool IDs
+	DiskPath         string
+	TraceTarget      string
+	Timeout          time.Duration
+	Iterations       int
+	Filter           string
+	OnEvent          EventHandler
+	Engine           string   // "external"; legacy "native"/"full" values are treated as external
+	HardwareTools    []string // external hardware tool IDs
+	GeekbenchVersion string   // optional "4", "5", or "6"
+	explicitTools    bool
 	// Redact masks the machine's public IP addresses in the run report. The
 	// zero value means redact.Default: reports are redacted unless the caller
 	// explicitly opts out with redact.ModeNone.
@@ -68,6 +70,7 @@ func prepareOptions(opts Options) (Options, string, []string) {
 			emitEvent(norm, Event{Kind: EventBenchLog, Message: warnings[len(warnings)-1]})
 		}
 	}
+	norm.explicitTools = len(opts.HardwareTools) > 0
 	norm.HardwareTools = catalog.StandardizeHardwareTools(norm.HardwareTools)
 	if len(norm.HardwareTools) == 0 && len(opts.HardwareTools) == 0 {
 		norm.HardwareTools = catalog.DefaultHardwareTools()
@@ -93,7 +96,17 @@ func normalizeStringList(values []string) []string {
 }
 
 func buildWorkloads(diskPath, filterExpr string, hardwareTools []string) []gbbench.Workload {
-	defs := append(catalog.ExternalHardwareDefinitionsForTools(diskPath, hardwareTools), catalog.PlatformProbeDefinitions()...)
+	return buildWorkloadsWithSystem(diskPath, filterExpr, hardwareTools, "", false, nil)
+}
+
+func buildWorkloadsWithSystem(diskPath, filterExpr string, hardwareTools []string, geekbenchVersion string, allowBuiltinFallback bool, disks []catalog.MountDisk) []gbbench.Workload {
+	defs := append(catalog.HardwareDefinitionsWithConfig(catalog.BuildConfig{
+		DiskPath:             diskPath,
+		HardwareTools:        hardwareTools,
+		GeekbenchVersion:     geekbenchVersion,
+		AllowBuiltinFallback: allowBuiltinFallback,
+		Disks:                disks,
+	}), catalog.PlatformProbeDefinitions()...)
 	var filter *regexp.Regexp
 	if filterExpr != "" {
 		filter = regexp.MustCompile(filterExpr)

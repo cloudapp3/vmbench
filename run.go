@@ -22,7 +22,7 @@ func RunCore(ctx context.Context, opts Options) Report {
 
 	var workloads []gbbench.Workload
 	if configErr == nil {
-		workloads = buildWorkloads(norm.DiskPath, filterExpr, norm.HardwareTools)
+		workloads = buildWorkloadsWithSystem(norm.DiskPath, filterExpr, norm.HardwareTools, norm.GeekbenchVersion, !opts.explicitTools && len(opts.HardwareTools) == 0, system.Disks)
 	}
 	if len(workloads) == 0 {
 		warnings = append(warnings, "no workloads matched the current filter")

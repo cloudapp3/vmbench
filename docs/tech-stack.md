@@ -112,7 +112,7 @@ cmd/vmbench/mcp.go
 
 `bytes_processed` / `ops_processed` 是可选累计量：只有 workload 通过 `ProcessedMetricReporter` 明确声明 `ProcessedBytes` / `ProcessedOperations`，且所有成功 sample 的语义一致时才写入。dd 与 HTTP download/upload 可写累计 bytes，sysbench memory latency 只有解析到 total events 时才写 ops；events/s、IOPS、MB/s、score、latency 或其他语义未知值不会被猜测到任一字段。
 
-报告根节点使用 `schema_version: 2`。`run` 报告固定 `scope=hardware`、`extensions=false`，不再输出 `iperf_hosts` 与 catalog provenance 字段；旧版本网络报告中的这些字段仍可被 compare/history 解析。评分以独立派生层回归：`score/` 包的 `Evaluate` 为确定性纯函数（版本化基线 + 覆盖率披露，见 `docs/score-design.md`），报告本身仍只含原始指标。
+报告根节点使用 `schema_version: 2`。`run` 报告固定 `scope=hardware`、`extensions=false`，不再输出 `iperf_hosts` 与 catalog provenance 字段；旧版本网络报告中的这些字段仍可被 history 解析。评分以独立派生层回归：`score/` 包的 `Evaluate` 为确定性纯函数（版本化基线 + 覆盖率披露，见 `docs/score-design.md`），报告本身仍只含原始指标。
 
 Runner 行为：
 
@@ -133,7 +133,7 @@ Runner 行为：
 | Memory | `sysbench memory` read/write/rnd-read / optional `stream` / optional `mbw` / optional `winsat mem` | MiB/s / ops/s / ns/op / MB/s |
 | Disk | `fio` 4K random read/write Q1/Q32 + 1M sequential read/write Q1/Q8 / optional `dd` / optional `winsat disk` | MiB/s / IOPS / ns/op / MB/s |
 
-`catalog.ExternalHardwareDefinitionsForTools` 按 `hardware_tools` 注册外部工具 workload。默认值按平台选择：Linux 为 `sysbench,openssl,fio`，macOS 为 `openssl`，Windows 为 `winsat`；其余 adapter 可通过 `--hardware-tool` 显式启用。`catalog.MissingHardwareToolsForFilter` 先用与 runner 相同的 Definition Name/Category 正则语义筛选 adapter，再解析实际命令；`run` 路径和启用 hardware 的体检只在 stderr 提示当前 filter 会运行但缺失的工具，并在 Linux 上给出已知的 Debian/Ubuntu 包安装命令。预检只提前暴露环境问题：受影响 workload 仍作为 `error` 写入 console/JSON/HTML/TUI，不会被静默跳过。`MissingHardwareTools` 保留为无 filter 的兼容入口。
+`catalog.ExternalHardwareDefinitionsForTools` 按 `hardware_tools` 注册外部工具 workload。默认值按平台选择：Linux 为 `sysbench,openssl,fio`，macOS 为 `openssl`，Windows 为 `winsat`；其余 adapter 可通过 `--hardware-tool` 显式启用。`catalog.MissingHardwareToolsForFilter` 先用与 runner 相同的 Definition Name/Category 正则语义筛选 adapter，再解析实际命令；`run` 路径和启用 hardware 的体检（CLI 与 TUI）在启动前先对缺失且可下载的工具执行自动下载（见下）。CLI 随后在 stderr 提示仍缺失的工具，并在 Linux 上给出已知的 Debian/Ubuntu 包安装命令；TUI 用 toast 披露下载结果，受影响 workload 的错误仍写入报告。预检只提前暴露环境问题：受影响 workload 仍作为 `error` 写入 console/JSON/HTML/TUI，不会被静默跳过。`MissingHardwareTools` 保留为无 filter 的兼容入口。
 
 Linux 默认集中的 `sysbench` 内存 workload 拆为顺序读带宽、顺序写带宽、随机读延迟三项；`fio` 磁盘 workload 拆为 4K random read/write Q1/Q32 和 1M sequential read/write Q1/Q8 八项。runner 会在每次 iteration 后采集外部工具解析出的吞吐和延迟，再对样本取中位数，避免多次迭代时只使用最后一次外部工具解析值。可选 `dd` read 在 Linux 使用 `iflag=direct` 避免页缓存产生虚假吞吐；其他平台无法保证 uncached direct read，因此 fail-closed 并提示改用 fio。
 
@@ -144,15 +144,24 @@ Linux 默认集中的 `sysbench` 内存 workload 拆为顺序读带宽、顺序�
 3. Linux 下检查用户缓存目录 `os.UserCacheDir()/vmbench/binaries/<tool>_<arch>`（`vmbench tools fetch` 的安装位置）
 4. 工具缺失时写入结构化 `error`
 
-当前工作目录中的 `binaries/` 不参与工具发现。官方源码与 release 主包默认不内置第三方 benchmark 二进制，避免许可证和可追溯性风险；取而代之的是 opt-in 的 `vmbench tools fetch`：从本仓库稳定 `tools` release tag 的独立资产下载静态构建（当前为 fio 与 sysbench，Linux amd64/arm64），下载流按 `toolbin` 包内编译期 SHA-256 pin 校验，失败 fail-closed，安装到用户缓存目录且不改动系统软件包。资产由 `scripts/build-tools.sh` 从 pin 版上游源码构建，升级需重建资产并同步更新 pin；许可证与源码提供义务见 `docs/THIRD-PARTY.md`。
+当前工作目录中的 `binaries/` 不参与工具发现。官方源码与 release 主包默认不内置第三方 benchmark 二进制，避免许可证和可追溯性风险；取而代之的是两层下载机制，资产同源：本仓库稳定 `tools` release tag 的独立静态构建（当前为 fio 与 sysbench，Linux amd64/arm64），下载流按 `toolbin` 包内编译期 SHA-256 pin 校验，失败 fail-closed，安装到用户缓存目录且不改动系统软件包：
+
+1. **启动前自动下载**（`toolbin.Ensure`，CLI 与 TUI 共用）：预检发现缺失且可下载的工具时，在 run/checkup 启动前自动下载（整趟 45s 预算，单工具失败继续下一个，全部结果在输出/toast 中披露）。下载失败或被关闭（`--no-tools-fetch`、`VMBENCH_NO_TOOLS_FETCH`）时回退为仅提示——受影响 workload 记结构化 `error`，退出码不受影响。`VMBENCH_TOOLS_URL` 可指定镜像 base。
+2. **手动 `vmbench tools fetch`**：显式下载到用户缓存（`--dest` 可改），`--url`/`VMBENCH_TOOLS_URL` 镜像，适合预装与离线排查。
+
+资产由 `scripts/build-tools.sh` 从 pin 版上游源码构建，升级需重建资产并同步更新 pin；许可证与源码提供义务见 `docs/THIRD-PARTY.md`。
 
 ## Network Probe 可靠性
 
 - `network_info` 通过显式网络 section 获取公网 IPv4/IPv6、ASN/provider/location，并只输出可验证的 `direct` / `translated` / `unknown` NAT 结论；hardware-only `run` 不会因此发起公网请求。
 - `reachability` 以受限并发探测内置 website HTTPS 与 Telegram DC TCP 目标，逐项保留 protocol、endpoint、latency、HTTP status 和 error。
-- Go 主线 traceroute 使用系统 `traceroute` / `tcptraceroute` / `tracepath`，Windows 使用 `tracert`；目标最多 4 路并发，并按 catalog IP family 解析地址。每个结果记录实际 `resolved_target`、`destination_reached`、`probe_protocol`、`probe_tool` 与 `status=ok|partial|error`。只有 hop 到达解析后的目标才是 `ok`；有有效 hop 但没有到达目标是 `partial`；命令缺失、没有有效 hop 或探测失败是 `error`。
+- Linux 回程探测优先使用进程内 TCP，再尝试 ICMP，最后回退系统工具。每个结果记录实际 `resolved_target`、`destination_reached`、`probe_protocol`、`probe_tool` 与 `status=ok|partial|error`。符合骨干确认条件时，体检 section 可将该线路计为 `backbone-confirmed`，原始探测行仍保留未到达状态。
+- `internal/netx` 的 `VMBENCH_DNS_MODE=auto|system|doh` 控制使用系统解析器或内置 DoH。`auto` 在系统解析故障时回退，正常的 NXDOMAIN 照常返回。
 - Net Ping 使用 `tcp-connect/go-net-dialer` 实际探测证据；connect 成功与 TCP RST（包括 connection refused/reset）都证明目标已响应，计入 RTT/received 而不算丢包。逐目标 `connection_state` 为 `open|refused|mixed|no_response`；真正的 timeout/无响应才计入 loss。全部目标失败时返回非 nil 聚合错误，同时保留结构化 results，成功结果的 0 latency/jitter/loss 仍显式序列化。TCP 全静默（0 open、0 RST）的目标走系统 `ping`（iputils/BusyBox/macOS/Windows 各自参数，Windows 含本地化输出）ICMP echo fallback：解析带 `ttl=` 的回包行取逐次 RTT，成功后改记 `icmp-echo/system-ping` 证据；ping 缺失或 ICMP 无响应时维持 TCP error。
 - Mail 与 IP Quality 的端口证据复用同一顺序 TCP 探测器，避免同时连接 `portquiz.net` 的多个端口触发突发限制；每项状态严格分类为 `open|refused|timeout|error`。DNS 解析超时属于探测 `error`，不会伪装成端口 `timeout`。
+- 省级延迟在 `ping.province_matrix` 记录目录版本、地址族、逐格实际协议和载荷。Linux 用 `TCP_INFO` 确认载荷已被 ACK 并读取平滑 RTT，降级结果保留各自的协议。Compare 按地址族、协议、目标和目录版本检查兼容性。
+- `global` 使用版本化下载镜像，并发预探测镜像的 TCP 握手延迟并优先使用可达的低延迟镜像。每区的镜像共用 32 MiB 响应体预算和 3.5 秒传输窗口。吞吐进入稳定区间后可以提前结束。TCP 握手延迟缺失时单独保留下载带宽。
+- 内置 IP Quality 在 `ip_quality.result` 追加 `usage`、`databases`、`risk_factors`，供 CLI、TUI、MCP、报告与晒单使用。
 - IP Quality 采用 fail-closed：元数据、公网 IPv4、DNSBL 或 Port 25 探测未得到确定结论时保留 detail/error，但不生成 0-100 `score`。只有输入完整且各项得到确定结果时才计算业务风险分。
 - DNSBL zone 并发查询；Cloudflare upload 使用流式请求体，避免为 50 MiB 上传数据分配同等大小内存。
 
@@ -207,9 +216,11 @@ vmbench --ip-version v4|v6|dual
 vmbench --quiet --json-out checkup.json
 ```
 
-CLI 默认通过 `checkup.Options.OnEvent` 把 `section.start`、完成/失败状态和 `checkup.done` 实时写到 stderr，因此 JSON/HTML 输出路径和 stdout console 内容不受进度文本污染；`--quiet` 只关闭这条进度流。
+`checkup.Run` 先单独运行硬件，再并行执行网络信息、回程、延迟、IP 质量、网站可达性、邮件和流媒体，所有诊断结束后单独测速。Mail 与 IP 质量在同一体检内共享一次邮件端口探测。fio 在每个挂载点共用一个临时文件，工作负载批次结束时清理。
 
-`--preset` 在 `checkup.Options.Preset` 中记录，并在 `Config.preset` 输出到 JSON/HTML/Console。预设只负责 section 编排：
+CLI 默认通过 `checkup.Options.OnEvent` 把 `section.start`、完成/失败状态和 `checkup.done` 实时写到 stderr。回调串行触发，并行 section 的完成顺序由实际进度决定。JSON/HTML 输出路径和 stdout console 内容不受进度文本污染；`--quiet` 只关闭这条进度流。
+
+`--preset` 在 `checkup.Options.Preset` 中记录，并在 `Config.preset` 输出到 JSON/HTML/Console。预设提供 section 和探测默认值。 `full` 与 `proxy` 将延迟范围设为 `all`、测速 provider 设为 `cloudflare,global`，显式参数优先。
 
 | Preset | Sections |
 |---|---|
@@ -277,13 +288,13 @@ vmbench workload 事件:
 
 事件只携带原始 metric,不携带总分/等级。TUI 通过 `checkup.Options.OnEvent` 回调订阅，CLI 则用同一回调在 stderr 输出 section 生命周期；`--quiet` 时不安装 CLI 进度回调。
 
-## 报告与对比
+## 报告与本地历史
 
 - JSON：机器可解析
 - HTML：人类可读
 - Console：终端表格
-- Compare：自动识别 benchmark/体检 JSON，按 raw metric 对齐两份或更多报告
-- History：本地 add/list/show/delete 与 `compare --last N`
+- `report` 与 `checkupcompare` 保留原始指标对齐逻辑，供后续网页端调用
+- History：本地 add/list/show/delete
 
 体检 JSON 使用 schema v2 envelope：`schema_version=2`、`report_kind=checkup`（pre-v0.11.0 写 `suite`，读取时兼容）、唯一 `report_id`、app build、system、UTC timestamps/duration、规范化 config、catalog provenance 与九个 section。旧 `version=1` 和 Unix time 字段继续保留，避免破坏旧 consumer。体检 HTML 从同一结构渲染硬件 workload、network identity、route hops、ping、provider-level speed、IP quality、reachability、mail、media、warning/error；network-only 体检也包含 system/app/catalog 元数据。CLI 的 JSON/HTML 导出在目标同目录创建 mode `0600` 临时文件，写入后执行 fsync 并 rename 替换，最终再次收紧为 `0600`；非 Unix 平台还依赖系统 ACL。
 
@@ -299,7 +310,7 @@ Benchmark Compare 会忽略带 `error` 的 metric；`ms avg` 按 latency 处理�
 
 Mail Compare 只比较 `status=open` 的成功连接延迟；`refused/timeout/error` 的耗时分别是拒绝响应、超时阈值或失败开销，不作为可比较 latency。
 
-`history/` 按平台 data directory 保存独立 JSON record，使用临时文件 + fsync + rename 原子落盘；Unix 目录 mode `0700`、文件 mode `0600`，其他平台依赖系统 ACL。`--save-history` 可从基准/体检直接写入，`--history-tag` 只作标签；`history compare --last N` 要求最近 N 份记录属于同一 report kind。
+`history/` 按平台 data directory 保存独立 JSON record，使用临时文件 + fsync + rename 原子落盘；Unix 目录 mode `0700`、文件 mode `0600`，其他平台依赖系统 ACL。`--save-history` 可从基准/体检直接写入，`--history-tag` 只作标签。
 
 ## 分享（share/）
 
@@ -310,12 +321,17 @@ Mail Compare 只比较 `status=open` 的成功连接延迟；`refused/timeout/er
 
 | Provider | 协议 | 端点 |
 |----------|------|------|
-| `dpaste`（默认） | form POST（content/lexer=text/format=json/expiry_days=365），JSON 响应取 `url` | `https://dpaste.org/api/` |
+| `bench_hub`（首选） | raw body POST，响应体即 URL | `https://bench.bestcheapvps.org/api/v1/share`（`VMBENCH_HUB_URL` 可覆盖） |
+| `dpaste` | form POST（content/lexer=text/format=json/expiry_days=365），JSON 响应取 `url` | `https://dpaste.org/api/` |
 | `0x0` | multipart `file` 字段，响应体即 URL | `https://0x0.st` |
 | `paste_rs` | raw body POST，响应体即 URL | `https://paste.rs` |
 | `custom` | raw body POST，响应首行为 URL | `--share-endpoint`（仅 https，必填） |
 
-fallback 语义：成功即停（同一 payload 最多成功上传一次）；仅网络错误（`*url.Error`）或 HTTP ≥500 进入下一家；4xx、不可解析响应、超限响应为终止错误。逐家 `Attempt` 记录供 stderr 汇总。MCP v1 不暴露 share 工具。
+默认链按表格顺序尝试前四家。网络错误、HTTP 5xx、403、429 和首选服务的 404 进入下一家。其他 4xx、不可解析响应和超限响应结束尝试。逐家 `Attempt` 记录供 stderr 汇总。MCP v1 不暴露 share 工具。
+
+`webviewer/` 提供 `vmbench serve-share` 和独立 `vmbench-hub` 共用的 HTTP handler。结构化 JSON 会在服务端再次脱敏，再渲染卡片并提供 Markdown 和 JSON 下载。Markdown 输入会直接作为文本报告保存，依赖客户端脱敏。
+
+`vmbench checkup` 与根命令共用参数解析。CLI 终端输出可通过 `--verbose` 展开诊断，机器仍读取原始 JSON。控制台、Markdown、TUI 和 WebViewer 共用体检摘要，硬件档位和单位换算只在渲染时应用。随测 `--share` 与 TUI 分享在同一回退链内为 `bench_hub` 选择 JSON，为文本服务选择 Markdown。
 
 ## 构建一致性
 

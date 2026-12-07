@@ -28,23 +28,39 @@ func TestCompareSurfacesHiddenWhileFeatureCompareOff(t *testing.T) {
 	if vmbench.FeatureCompare {
 		t.Skip("compare surfaces exposed (FeatureCompare=true)")
 	}
-	for _, argv := range [][]string{
-		{"compare", "a.json", "b.json"},
-		{"history", "compare", "--last", "2"},
-	} {
-		if code := run(argv); code != 2 {
-			t.Fatalf("run(%v) = %d, want unknown command exit 2", argv, code)
-		}
-	}
-
-	var output bytes.Buffer
-	printUsage(&output)
-	if strings.Contains(output.String(), "vmbench compare") {
-		t.Fatalf("usage still advertises hidden compare command:\n%s", output.String())
-	}
-	printHistoryUsage(&output)
-	if strings.Contains(output.String(), "history compare") {
-		t.Fatalf("history usage still advertises hidden compare subcommand:\n%s", output.String())
+	for _, lang := range []string{"en", "zh-CN"} {
+		t.Run(lang, func(t *testing.T) {
+			withLangEnv(t, lang)
+			withLang(t, lang)
+			rootError := i18n.Tf("cli.error.unknownCommand", map[string]any{"Command": "compare"})
+			historyError := i18n.Tf("cli.error.unknownHistoryCommand", map[string]any{"Command": "compare"})
+			for _, tc := range []struct {
+				argv []string
+				want string
+			}{
+				{[]string{"compare", "a.json", "b.json"}, rootError},
+				{[]string{"compare", "--help"}, rootError},
+				{[]string{"help", "compare"}, rootError},
+				{[]string{"history", "compare", "--last", "2"}, historyError},
+				{[]string{"tui", "--compare-a", "a.json"}, "flag provided but not defined: -compare-a"},
+				{[]string{"tui", "--compare-b", "b.json"}, "flag provided but not defined: -compare-b"},
+			} {
+				output, code := captureStderr(t, func() int { return run(tc.argv) })
+				if code != 2 || !strings.HasPrefix(output, tc.want+"\n") || strings.Count(output, "compare") != 1 {
+					t.Fatalf("run(%v) exit = %d, stderr = %q", tc.argv, code, output)
+				}
+			}
+			var output bytes.Buffer
+			printUsage(&output)
+			printHistoryUsage(&output)
+			if strings.Contains(output.String(), "compare") {
+				t.Fatalf("usage still advertises comparison:\n%s", output.String())
+			}
+			tuiHelp, code := captureStderr(t, func() int { return run([]string{"tui", "--help"}) })
+			if code != 0 || strings.Contains(tuiHelp, "compare") {
+				t.Fatalf("tui --help exit = %d, stderr = %q", code, tuiHelp)
+			}
+		})
 	}
 }
 

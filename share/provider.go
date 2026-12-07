@@ -10,20 +10,25 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
+
+	"github.com/cloudapp3/vmbench/internal/netx"
 )
 
 // Provider names accepted by --provider.
 const (
-	ProviderDpaste  = "dpaste"
-	ProviderZerox0  = "0x0"
-	ProviderPasteRS = "paste_rs"
-	ProviderCustom  = "custom"
-	// DefaultProviders is the fallback chain used when --provider is omitted.
-	// dpaste goes first (JSON API, expiry control) but has been observed
-	// answering 403 to datacenter IP ranges, so 0x0 and paste.rs back it up.
-	DefaultProviders = ProviderDpaste + "," + ProviderZerox0 + "," + ProviderPasteRS
+	ProviderBenchHub = "bench_hub"
+	ProviderDpaste   = "dpaste"
+	ProviderZerox0   = "0x0"
+	ProviderPasteRS  = "paste_rs"
+	ProviderCustom   = "custom"
+	// EnvBenchHubURL overrides the default bench.bestcheapvps.org upload URL.
+	EnvBenchHubURL = "VMBENCH_HUB_URL"
+	// DefaultProviders tries the ecosystem report viewer first and gracefully
+	// falls back to dpaste -> 0x0 -> paste.rs if unreachable or unconfigured.
+	DefaultProviders = ProviderBenchHub + "," + ProviderDpaste + "," + ProviderZerox0 + "," + ProviderPasteRS
 )
 
 // uploadTimeout bounds a single provider attempt. There is no in-provider
@@ -47,10 +52,11 @@ type providerSpec struct {
 }
 
 var providerSpecs = map[string]providerSpec{
-	ProviderDpaste:  {endpoint: "https://dpaste.org/api/", upload: uploadDpaste},
-	ProviderZerox0:  {endpoint: "https://0x0.st", upload: uploadMultipart},
-	ProviderPasteRS: {endpoint: "https://paste.rs", upload: uploadRawBodyURL},
-	ProviderCustom:  {endpoint: "", upload: uploadRawBodyURL},
+	ProviderBenchHub: {endpoint: "https://bench.bestcheapvps.org/api/v1/share", upload: uploadRawBodyURL},
+	ProviderDpaste:   {endpoint: "https://dpaste.org/api/", upload: uploadDpaste},
+	ProviderZerox0:   {endpoint: "https://0x0.st", upload: uploadMultipart},
+	ProviderPasteRS:  {endpoint: "https://paste.rs", upload: uploadRawBodyURL},
+	ProviderCustom:   {endpoint: "", upload: uploadRawBodyURL},
 }
 
 // ParseProviders splits a comma-separated provider chain and validates every
@@ -63,8 +69,8 @@ func ParseProviders(value, customEndpoint string) ([]string, error) {
 			continue
 		}
 		if _, ok := providerSpecs[name]; !ok {
-			return nil, fmt.Errorf("invalid share provider %q (available: %s, %s, %s, %s)",
-				name, ProviderDpaste, ProviderZerox0, ProviderPasteRS, ProviderCustom)
+			return nil, fmt.Errorf("invalid share provider %q (available: %s, %s, %s, %s, %s)",
+				name, ProviderBenchHub, ProviderDpaste, ProviderZerox0, ProviderPasteRS, ProviderCustom)
 		}
 		names = append(names, name)
 	}
@@ -90,6 +96,9 @@ type UploadOptions struct {
 	// Endpoints overrides provider upload URLs (tests point providers at
 	// httptest servers). The https-only rule still applies.
 	Endpoints map[string]string
+	// BenchHubJSON replaces the text payload only for the structured card
+	// provider, within the same fallback chain.
+	BenchHubJSON []byte
 }
 
 // Attempt records one failed provider try, for stderr reporting.
@@ -115,7 +124,7 @@ func Upload(ctx context.Context, payload []byte, opts UploadOptions) (string, []
 	}
 	client := opts.Client
 	if client == nil {
-		client = &http.Client{Timeout: uploadTimeout}
+		client = netx.NewHTTPClient(uploadTimeout)
 	}
 	userAgent := opts.UserAgent
 	if strings.TrimSpace(userAgent) == "" {
@@ -128,15 +137,25 @@ func Upload(ctx context.Context, payload []byte, opts UploadOptions) (string, []
 		endpoint := strings.TrimSpace(opts.Endpoint)
 		if override, ok := opts.Endpoints[name]; ok && strings.TrimSpace(override) != "" {
 			endpoint = strings.TrimSpace(override)
-		} else if endpoint == "" {
-			endpoint = spec.endpoint
+		} else if name == ProviderBenchHub && strings.TrimSpace(os.Getenv(EnvBenchHubURL)) != "" {
+			endpoint = strings.TrimSpace(os.Getenv(EnvBenchHubURL))
+		} else if endpoint == "" || name != ProviderCustom {
+			if endpoint == "" || name != ProviderCustom {
+				if name != ProviderCustom {
+					endpoint = spec.endpoint
+				}
+			}
 		}
-		pasteURL, err := spec.upload(ctx, client, endpoint, userAgent, payload)
+		body := payload
+		if name == ProviderBenchHub && len(opts.BenchHubJSON) > 0 {
+			body = opts.BenchHubJSON
+		}
+		pasteURL, err := spec.upload(ctx, client, endpoint, userAgent, body)
 		if err == nil {
 			return pasteURL, attempts, nil
 		}
 		attempts = append(attempts, Attempt{Provider: name, Err: err})
-		if !fallbackable(err) {
+		if !fallbackableFor(name, err) {
 			return "", attempts, err
 		}
 	}
@@ -147,6 +166,16 @@ func Upload(ctx context.Context, payload []byte, opts UploadOptions) (string, []
 }
 
 // fallbackable reports whether moving on to the next provider makes sense.
+func fallbackableFor(provider string, err error) bool {
+	if provider == ProviderBenchHub {
+		var httpErr *httpError
+		if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
+			return true
+		}
+	}
+	return fallbackable(err)
+}
+
 func fallbackable(err error) bool {
 	var httpErr *httpError
 	if errors.As(err, &httpErr) {

@@ -82,6 +82,11 @@ func run(args []string) int {
 		return runTools(args[1:])
 	case "sysinfo":
 		return runSysinfo(args[1:])
+	case "checkup":
+		if len(args) == 1 {
+			return runBenchmark([]string{"--help"})
+		}
+		return runBenchmark(args[1:])
 	case "compare":
 		if vmbench.FeatureCompare {
 			return runCompare(args[1:])
@@ -91,6 +96,8 @@ func run(args []string) int {
 		return runScore(args[1:])
 	case "share":
 		return runShare(args[1:])
+	case "serve-share":
+		return runServeShare(args[1:])
 	case "history":
 		return runHistory(args[1:])
 	case "update":
@@ -126,9 +133,6 @@ func run(args []string) int {
 // (FeatureCompare=false) reuse this so they look absent, not disabled.
 func unknownCommandExit(name string) int {
 	fmt.Fprintf(os.Stderr, "%s\n\n", i18n.Tf("cli.error.unknownCommand", map[string]any{"Command": name}))
-	if name == "compare" && !vmbench.FeatureCompare {
-		fmt.Fprintln(os.Stderr, i18n.T("cli.notice.compareUnavailable"))
-	}
 	printUsage(os.Stderr)
 	return 2
 }
@@ -136,9 +140,12 @@ func unknownCommandExit(name string) int {
 // helpTopic forwards `vmbench help <command>` to that command's own help so
 // the topic argument is not silently swallowed by the root help.
 func helpTopic(topic string) int {
+	if topic == "compare" && !vmbench.FeatureCompare {
+		return unknownCommandExit(topic)
+	}
 	switch topic {
-	case "tui", "mcp", "list", "nodes", "tools", "sysinfo", "compare", "score",
-		"share", "history", "update", "uninstall":
+	case "tui", "mcp", "list", "nodes", "tools", "sysinfo", "checkup", "compare", "score",
+		"share", "serve-share", "history", "update", "uninstall":
 		return run([]string{topic, "--help"})
 	default:
 		return unknownCommandExit(topic)
@@ -152,6 +159,7 @@ func usageRows() []string {
 	rows := []string{
 		row("vmbench", i18n.T("cli.usage.cmdNoArgs")),
 		row("vmbench [flags]", i18n.T("cli.usage.cmdBench")),
+		row("vmbench checkup [flags]", i18n.T("cli.usage.cmdBench")),
 		row("vmbench tui", i18n.T("cli.usage.cmdTui")),
 		row("vmbench mcp serve [flags]", i18n.T("cli.usage.cmdMcp")),
 		row("vmbench list", i18n.T("cli.usage.cmdList")),
@@ -163,8 +171,9 @@ func usageRows() []string {
 		rows = append(rows, row("vmbench compare <a.json> <b.json>", i18n.T("cli.usage.cmdCompare")))
 	}
 	return append(rows,
-		row("vmbench score <report.json|->", i18n.T("cli.usage.cmdScore")),
-		row("vmbench share <report.json|->", i18n.T("cli.usage.cmdShare")),
+		row("vmbench score [<report.json|->|--last]", i18n.T("cli.usage.cmdScore")),
+		row("vmbench share [<report.json|->|--last]", i18n.T("cli.usage.cmdShare")),
+		row("vmbench serve-share [flags]", i18n.T("cli.usage.cmdServeShare")),
 		row("vmbench history <command>", i18n.T("cli.usage.cmdHistory")),
 		row("vmbench update [flags]", i18n.T("cli.usage.cmdUpdate")),
 		row("vmbench uninstall [flags]", i18n.T("cli.usage.cmdUninstall")),
@@ -348,13 +357,7 @@ func printHardwareToolPreflight(w io.Writer, tools []string, filter *regexp.Rege
 // fetchableToolNames filters missing tools down to those with a pinned static
 // build in toolbin's registry.
 func fetchableToolNames(missing []string) []string {
-	var names []string
-	for _, name := range missing {
-		if _, ok := toolbin.Find(name); ok {
-			names = append(names, name)
-		}
-	}
-	return names
+	return toolbin.FetchableNames(missing)
 }
 
 func linuxHardwarePackages(tools []string) []string {

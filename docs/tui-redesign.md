@@ -1,13 +1,12 @@
 # vmbench TUI 重新设计
 
-最近一轮 TUI 重写记录。目标:超越 ECS (`spiritLHLS/ecs`) bash 脚本的视觉,在终端里给 VPS 测试更现代、更清晰、更友好的体验。
+早期 TUI 重写记录。当前行为见 [TUI 设计](tui-design.md)。目标:超越 ECS (`spiritLHLS/ecs`) bash 脚本的视觉,在终端里给 VPS 测试更现代、更清晰、更友好的体验。
 
 ## 痛点回顾(改之前)
 
 - 配色硬编码浅色,深色终端反白难读 (`tui/styles.go` 旧版)
 - 列宽 / 分隔线写死(`%-23s`、`strings.Repeat("─", 88)`),80 宽折行,200 宽空旷
 - 进度条手写 `█/░`,无 spinner、无表格、无卡片、无 toast
-- 缺 suite 入口 — `vmbench suite` CLI 已上线但 TUI 仅暴露 `run` 与 `compare`
 - 标题就一行蓝字,无 logo、无 sysinfo 卡片、无主题
 - 取消/保存反馈弱,save 后无确认,cancel 是裸文本
 
@@ -18,7 +17,6 @@
 ```text
 Dashboard ─┬─> RunConfig (隐含, mode/engine 由菜单选项决定) ─> Running ─> Results
            ├─> SuiteConfig ─> SuiteRunning ─> SuiteResults
-           ├─> Compare
            └─> System Info (内联展开)
 ```
 
@@ -150,7 +148,6 @@ comp.Card{
 │  Menu                  ╭─ System ─────────╮             │
 │  ▎ Run Benchmark...    │ CPU  Xeon ...    │             │
 │    Run Suite...        │ Mem  62 GB       │             │
-│    Compare Reports     │ OS   Debian 12   │             │
 │    System Info         │ Kernel ...       │             │
 │    Theme: dracula      │ freq 2445 MHz    │             │
 │    Quit                ╰──────────────────╯             │
@@ -207,10 +204,6 @@ Overall ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱  62%  14/22
 | Mail Ports | 每端口:open ✓ / blocked ✗ + status 文本 |
 | Media | 每服务:✓/✗ + region |
 
-### Compare
-
-两栏 sysinfo 卡片(A / B)+ 下方 delta 表格,每 workload 三行(time / throughput / latency),`▲` 绿色提升、`▼` 红色下降、`=` 持平。
-
 ## 配置持久化
 
 `tui/config.go`:
@@ -237,7 +230,6 @@ VMBENCH_THEME=nord /tmp/vmrtest --page running --width 100
 /tmp/vmrtest --page results --report report.json --width 140
 VMBENCH_THEME=tokyonight /tmp/vmrtest --page suite-running --width 140
 /tmp/vmrtest --page suite-results --suite-report suite.json --width 140
-/tmp/vmrtest --page compare --compare-a a.json --compare-b b.json
 ```
 
 输出含 ANSI,直接终端管道查看,或重定向 `> snapshot.txt` 留档。
@@ -262,7 +254,6 @@ VMBENCH_THEME=tokyonight /tmp/vmrtest --page suite-running --width 140
 | SuiteConfig | spc / x | 切勾 |
 | SuiteConfig | ↵ | start(于 Start 字段或 sections 已有效)|
 | SuiteRunning | tab / esc / q | 同 Running |
-| Compare / SuiteResults | esc / q | 返回 / 退出 |
 
 ## 后续(P3 未做)
 

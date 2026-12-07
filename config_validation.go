@@ -49,6 +49,9 @@ func ValidateOptions(opts Options) error {
 	if invalid := firstInvalidHardwareTool(opts.HardwareTools); invalid != "" {
 		problems = append(problems, fmt.Sprintf("unknown hardware tool %q; available: %s", invalid, strings.Join(catalog.HardwareToolIDs(), ", ")))
 	}
+	if gbv := strings.TrimSpace(opts.GeekbenchVersion); gbv != "" && gbv != "4" && gbv != "5" && gbv != "6" {
+		problems = append(problems, fmt.Sprintf("unknown geekbench_version %q; valid: 4, 5, 6", gbv))
+	}
 	if len(problems) > 0 {
 		return &OptionsError{Problems: problems}
 	}

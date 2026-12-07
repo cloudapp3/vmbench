@@ -17,12 +17,10 @@ import (
 )
 
 // The config page is a flat, ECS-style checklist: a start row on top, one row
-// per checkup section, and one collapsible advanced row. Every setting ships a
-// default (all sections on, matching a full VPS checkup), so a fresh user can
-// open the page and press enter. ↑↓ moves the cursor, space or enter toggles
-// a row, enter on the start row runs.
+// per checkup section, and one collapsible advanced row. Quick single-key
+// shortcuts (`p` preset cycle, `c` China ISP speed toggle) work anywhere on
+// the page, while every parameter is also browsable in the advanced block.
 
-// configRowKind identifies which row of the checklist the cursor is on.
 type configRowKind int
 
 const (
@@ -32,8 +30,6 @@ const (
 	rowAdvSetting
 )
 
-// configRow is one selectable checklist row; index selects within the kind
-// (section index, or advanced-setting index).
 type configRow struct {
 	kind  configRowKind
 	index int
@@ -42,20 +38,41 @@ type configRow struct {
 // Advanced settings, in display order. Each cycles through a fixed value
 // list with ←→ or enter.
 const (
-	advIterations = iota
+	advPreset = iota
+	advSpeedMode
+	advPingScope
+	advMediaSet
+	advIterations
 	advIPVersion
 	advTimeout
 	advCatalogSource
 	advCount
 )
 
+const (
+	speedModeCloudflareAndGlobal = iota
+	speedModeCloudflare
+	speedModeCloudflareAndChinaISP
+	speedModeCFChinaGlobal
+	speedModeChinaISPOnly
+	speedModeGlobalOnly
+	speedModeCount
+)
+
 var (
+	advPresets        = []string{"full", "quick", "website", "proxy", "mail"}
+	advPingScopes     = []string{checkup.PingScopeAll, checkup.PingScopeCore, checkup.PingScopeProvinces}
+	advMediaSets      = []string{"globe", "all", "hk", "tw", "jp", "kr", "na", "eu", "ai"}
 	advIPVersions     = []string{"v4", "v6", "dual"}
 	advCatalogSources = []string{nodecatalog.SourceEmbedded, nodecatalog.SourceAuto}
 )
 
 type configState struct {
 	cursor       int
+	preset       string
+	speedMode    int
+	pingScope    string
+	mediaSet     string
 	sections     checkup.SectionSelector
 	sectionIDs   []checkup.SectionID
 	advancedOpen bool
@@ -69,18 +86,157 @@ type configState struct {
 
 func newConfigState() configState {
 	return configState{
-		// All sections on by default: opening the page and pressing enter
-		// runs the full checkup, and users untick what they do not want.
-		sections: checkup.DefaultSections(),
+		preset:    "full",
+		speedMode: speedModeCloudflareAndGlobal,
+		pingScope: checkup.PingScopeAll,
+		mediaSet:  checkup.DefaultMediaSet(),
+		sections:  checkup.DefaultSections(),
 		sectionIDs: []checkup.SectionID{
 			checkup.SectionHardware, checkup.SectionNetworkInfo, checkup.SectionRoute, checkup.SectionPing,
 			checkup.SectionSpeed, checkup.SectionIPQuality, checkup.SectionReachability, checkup.SectionMail, checkup.SectionMedia,
 		},
-		iterations:   3,
+		iterations:   1,
 		ipVersion:    "v4",
 		timeoutIndex: 1,
 		timeouts:     []time.Duration{time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute},
 	}
+}
+
+func (s *configState) applyPreset(presetID string) {
+	spec, ok := checkup.LookupPreset(presetID)
+	if !ok {
+		return
+	}
+	s.preset = spec.ID
+	s.sections = spec.Sections
+	if spec.PingScope != "" {
+		s.pingScope = spec.PingScope
+	} else {
+		s.pingScope = checkup.PingScopeCore
+	}
+	hasGlobal := false
+	hasChina := false
+	for _, p := range spec.SpeedProviders {
+		if p == checkup.SpeedProviderGlobal {
+			hasGlobal = true
+		}
+		if p == checkup.SpeedProviderChinaISP {
+			hasChina = true
+		}
+	}
+	switch {
+	case hasGlobal && hasChina:
+		s.speedMode = speedModeCFChinaGlobal
+	case hasGlobal:
+		s.speedMode = speedModeCloudflareAndGlobal
+	case hasChina:
+		s.speedMode = speedModeCloudflareAndChinaISP
+	default:
+		s.speedMode = speedModeCloudflare
+	}
+}
+
+func (s *configState) cyclePreset(delta int) {
+	cur := s.preset
+	if cur == "" || cur == "custom" {
+		cur = "full"
+	}
+	next := cycleChoice(advPresets, cur, delta)
+	s.applyPreset(next)
+}
+
+func (s *configState) toggleChinaISP() {
+	switch s.speedMode {
+	case speedModeCloudflareAndGlobal:
+		s.speedMode = speedModeCFChinaGlobal
+	case speedModeCFChinaGlobal:
+		s.speedMode = speedModeCloudflareAndGlobal
+	case speedModeCloudflare:
+		s.speedMode = speedModeCloudflareAndChinaISP
+	default:
+		s.speedMode = speedModeCloudflare
+	}
+}
+
+func (s *configState) toggleGlobalSpeed() {
+	switch s.speedMode {
+	case speedModeCloudflare:
+		s.speedMode = speedModeCloudflareAndGlobal
+	case speedModeCloudflareAndGlobal:
+		s.speedMode = speedModeCloudflare
+	case speedModeCloudflareAndChinaISP:
+		s.speedMode = speedModeCFChinaGlobal
+	case speedModeCFChinaGlobal:
+		s.speedMode = speedModeCloudflareAndChinaISP
+	default:
+		s.speedMode = speedModeCloudflareAndGlobal
+	}
+}
+
+func (s *configState) cyclePingScope(delta int) {
+	s.pingScope = cycleChoice(advPingScopes, s.pingScopeValue(), delta)
+}
+
+func (s configState) pingScopeValue() string {
+	if sc, ok := checkup.NormalizePingScope(s.pingScope); ok && sc != "" {
+		return sc
+	}
+	return checkup.PingScopeAll
+}
+
+func (s configState) pingScopeLabel() string {
+	return i18n.T("tui.config.pingScope." + s.pingScopeValue())
+}
+
+func (s configState) speedProviders() []string {
+	switch s.speedMode {
+	case speedModeCloudflareAndGlobal:
+		return []string{checkup.SpeedProviderCloudflare, checkup.SpeedProviderGlobal}
+	case speedModeCloudflareAndChinaISP:
+		return []string{checkup.SpeedProviderCloudflare, checkup.SpeedProviderChinaISP}
+	case speedModeCFChinaGlobal:
+		return []string{checkup.SpeedProviderCloudflare, checkup.SpeedProviderChinaISP, checkup.SpeedProviderGlobal}
+	case speedModeChinaISPOnly:
+		return []string{checkup.SpeedProviderChinaISP}
+	case speedModeGlobalOnly:
+		return []string{checkup.SpeedProviderGlobal}
+	default:
+		return []string{checkup.SpeedProviderCloudflare}
+	}
+}
+
+func (s configState) speedModeLabel() string {
+	switch s.speedMode {
+	case speedModeCloudflareAndGlobal:
+		return i18n.T("tui.config.speedMode.cfAndGlobal")
+	case speedModeCloudflareAndChinaISP:
+		return i18n.T("tui.config.speedMode.cfAndChina")
+	case speedModeCFChinaGlobal:
+		return i18n.T("tui.config.speedMode.cfChinaGlobal")
+	case speedModeChinaISPOnly:
+		return i18n.T("tui.config.speedMode.chinaOnly")
+	case speedModeGlobalOnly:
+		return i18n.T("tui.config.speedMode.globalOnly")
+	default:
+		return i18n.T("tui.config.speedMode.cfOnly")
+	}
+}
+
+func (s configState) presetDisplayLabel() string {
+	if s.preset == "" || s.preset == "custom" {
+		return i18n.T("tui.config.presetCustom")
+	}
+	return s.preset
+}
+
+func (s *configState) syncPresetAfterManualToggle() {
+	for _, id := range advPresets {
+		if spec, ok := checkup.LookupPreset(id); ok && spec.Sections == s.sections {
+			s.preset = id
+			return
+		}
+	}
+	s.preset = "custom"
 }
 
 func (s *configState) sectionGet(i int) bool {
@@ -128,11 +284,9 @@ func (s *configState) sectionToggle(i int) {
 	case checkup.SectionMedia:
 		s.sections.Media = !s.sections.Media
 	}
+	s.syncPresetAfterManualToggle()
 }
 
-// visibleRows lists the checklist rows that currently render, in order.
-// Cursor movement must never land on a hidden row, so every step goes
-// through this list.
 func (s configState) visibleRows() []configRow {
 	rows := []configRow{{kind: rowStart}}
 	for i := range s.sectionIDs {
@@ -155,8 +309,6 @@ func (s configState) currentRow() configRow {
 	return rows[s.cursor]
 }
 
-// cursorAt moves the cursor onto the first row matching kind (any index when
-// index < 0); it reports whether such a row exists.
 func (s *configState) cursorAt(kind configRowKind, index int) bool {
 	for i, row := range s.visibleRows() {
 		if row.kind == kind && (index < 0 || row.index == index) {
@@ -167,14 +319,11 @@ func (s *configState) cursorAt(kind configRowKind, index int) bool {
 	return false
 }
 
-// stepCursor moves by delta through the visible rows, wrapping.
 func (s *configState) stepCursor(delta int) {
 	rows := s.visibleRows()
 	s.cursor = (s.cursor + delta + len(rows)) % len(rows)
 }
 
-// toggleAdvanced flips the settings block and pulls the cursor back onto the
-// advanced row when collapsing swallowed it.
 func (s *configState) toggleAdvanced() {
 	s.advancedOpen = !s.advancedOpen
 	if rows := s.visibleRows(); s.cursor >= len(rows) {
@@ -182,9 +331,16 @@ func (s *configState) toggleAdvanced() {
 	}
 }
 
-// cycleSetting advances the focused advanced setting by delta, wrapping.
 func (s *configState) cycleSetting(delta int) {
 	switch s.currentRow().index {
+	case advPreset:
+		s.cyclePreset(delta)
+	case advSpeedMode:
+		s.speedMode = (s.speedMode + delta + speedModeCount) % speedModeCount
+	case advPingScope:
+		s.cyclePingScope(delta)
+	case advMediaSet:
+		s.mediaSet = cycleChoice(advMediaSets, s.mediaSet, delta)
 	case advIterations:
 		s.iterations += delta
 		if s.iterations > 9 {
@@ -235,9 +391,6 @@ func (s configState) enabledCount() int {
 	return n
 }
 
-// buildRunOptions assembles the bare hardware-run options. Tool and filter
-// picks are gone from the UI; NormalizeOptions applies the documented
-// defaults for both.
 func (s configState) buildRunOptions() vmbench.Options {
 	return vmbench.Options{
 		Engine:     "external",
@@ -245,22 +398,26 @@ func (s configState) buildRunOptions() vmbench.Options {
 	}
 }
 
-// buildCheckupOptions assembles checkup options. Providers, route presets, media
-// sets, and IP sources are not surfaced any more; NormalizeOptions fills
-// each with its default when the section is enabled.
 func (s configState) buildCheckupOptions() checkup.Options {
+	preset := s.preset
+	if preset == "custom" {
+		preset = ""
+	}
 	return checkup.Options{
-		Iterations:    s.iterations,
-		Sections:      s.sections,
-		IPVersion:     s.ipVersion,
-		Timeout:       s.timeoutValue(),
-		CatalogSource: s.catalogSource(),
+		Preset:         preset,
+		Iterations:     s.iterations,
+		Sections:       s.sections,
+		PingScope:      s.pingScopeValue(),
+		SpeedProviders: s.speedProviders(),
+		MediaSet:       s.mediaSet,
+		IPVersion:      s.ipVersion,
+		Timeout:        s.timeoutValue(),
+		CatalogSource:  s.catalogSource(),
 	}
 }
 
 type hardwareStartMsg struct{ opts vmbench.Options }
 
-// configToast surfaces a launch failure without leaving the page.
 func configToast(m Model, text string) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.toast, cmd = comp.ShowToast(text, comp.ToastError, 4*time.Second)
@@ -279,6 +436,18 @@ func updateConfig(m Model, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "down", "j", "tab":
 		s.stepCursor(1)
 		return followFocus(m), nil
+	case "p":
+		s.cyclePreset(1)
+		return m, nil
+	case "c":
+		s.toggleChinaISP()
+		return m, nil
+	case "g":
+		s.toggleGlobalSpeed()
+		return m, nil
+	case "d":
+		s.cyclePingScope(1)
+		return m, nil
 	case "left":
 		switch s.currentRow().kind {
 		case rowAdvanced:
@@ -320,7 +489,6 @@ func updateConfig(m Model, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		// Quick section toggle by digit.
 		if idx := int(msg.String()[0] - '1'); idx < len(s.sectionIDs) {
 			s.sectionToggle(idx)
 		}
@@ -329,13 +497,9 @@ func updateConfig(m Model, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// configStart launches the configured run. One report-kind rule, shared with
-// the CLI and MCP: exactly the hardware section runs the bare benchmark (run
-// report), anything else runs the checkup.
 func configStart(m Model) (tea.Model, tea.Cmd) {
 	s := m.config
 	if !s.sections.AnyEnabled() {
-		// Silent no-ops are invisible; tell the user what to fix.
 		return configToast(m, i18n.T("tui.config.needOneSection"))
 	}
 	if s.sections.HardwareOnly() {
@@ -343,13 +507,13 @@ func configStart(m Model) (tea.Model, tea.Cmd) {
 		if err != nil {
 			return configToast(m, err.Error())
 		}
-		return m, func() tea.Msg { return hardwareStartMsg{opts: opts} }
+		return startWithToolsFetch(m, hardwareStartMsg{opts: opts}, true, opts.HardwareTools, opts.Filter)
 	}
 	norm, err := checkup.NormalizeOptions(s.buildCheckupOptions())
 	if err != nil {
 		return configToast(m, err.Error())
 	}
-	return m, func() tea.Msg { return checkupStartMsg{opts: norm} }
+	return startWithToolsFetch(m, checkupStartMsg{opts: norm}, norm.Sections.Hardware, norm.HardwareTools, norm.Filter)
 }
 
 func viewConfig(m Model) string {
@@ -373,25 +537,22 @@ func viewConfig(m Model) string {
 	return strings.Join(lines, "\n")
 }
 
-// configFocusedLine reports the 0-based content line of the config cursor,
-// mirroring viewConfig's layout; tests pin the two together.
 func configFocusedLine(m Model) (int, bool) {
 	s := m.config
-	line := 3 // title, description, blank, then the start row
+	line := 3
 	switch row := s.currentRow(); row.kind {
 	case rowStart:
 		return line, true
 	case rowSection:
-		return line + 2 + row.index, true // +1 separator after the start row
+		return line + 2 + row.index, true
 	case rowAdvanced:
-		return line + 3 + len(s.sectionIDs), true // +2 separators around the sections
+		return line + 3 + len(s.sectionIDs), true
 	case rowAdvSetting:
 		return line + 4 + len(s.sectionIDs) + row.index, true
 	}
 	return 0, false
 }
 
-// configBand is the focus indicator shared by every row.
 func configBand(focus bool) string {
 	if focus {
 		return lipgloss.NewStyle().Foreground(theme.Active.Primary).Render("▎")
@@ -422,7 +583,7 @@ func configStartRow(m Model, focus bool) string {
 		desc := i18n.Tf("tui.config.startSummary", map[string]any{
 			"Count":    s.enabledCount(),
 			"Duration": formatDuration(estimateCheckupDuration(s, m.historyStats)),
-		})
+		}) + " · " + s.presetDisplayLabel()
 		return configBand(focus) + " " + labelStyle.Render(label) + "  " + descStyle.Render(desc)
 	}
 	return configBand(focus) + " " +
@@ -444,9 +605,20 @@ func configSectionRow(s configState, i int, cur configRow) string {
 	if focus {
 		labelStyle = labelStyle.Foreground(t.Primary)
 	}
-	label := labelStyle.Render(i18n.SectionLabel(string(s.sectionIDs[i])))
-	desc := lipgloss.NewStyle().Foreground(t.Subtle).Render(i18n.T("tui.config.sectionDesc." + string(s.sectionIDs[i])))
-	return configBand(focus) + " " + iconStyle.Render(configCheckbox(on)) + " " + label + "  " + desc
+	secID := s.sectionIDs[i]
+	label := labelStyle.Render(i18n.SectionLabel(string(secID)))
+	descText := i18n.T("tui.config.sectionDesc." + string(secID))
+	descStyle := lipgloss.NewStyle().Foreground(t.Subtle)
+	if secID == checkup.SectionSpeed && s.speedMode != speedModeCloudflare {
+		descText = s.speedModeLabel()
+		descStyle = lipgloss.NewStyle().Foreground(t.Accent)
+	} else if secID == checkup.SectionPing && s.pingScopeValue() != checkup.PingScopeCore {
+		descText = s.pingScopeLabel()
+		descStyle = lipgloss.NewStyle().Foreground(t.Accent)
+	} else if secID == checkup.SectionMedia && s.mediaSet != checkup.DefaultMediaSet() {
+		descText = descText + " [" + s.mediaSet + "]"
+	}
+	return configBand(focus) + " " + iconStyle.Render(configCheckbox(on)) + " " + label + "  " + descStyle.Render(descText)
 }
 
 func configCheckbox(on bool) string {
@@ -483,6 +655,14 @@ func configAdvSettingRow(s configState, j int, cur configRow) string {
 
 	var label, value string
 	switch j {
+	case advPreset:
+		label, value = i18n.T("tui.config.advPreset"), s.presetDisplayLabel()
+	case advSpeedMode:
+		label, value = i18n.T("tui.config.advSpeed"), s.speedModeLabel()
+	case advPingScope:
+		label, value = i18n.T("tui.config.advPingScope"), s.pingScopeLabel()
+	case advMediaSet:
+		label, value = i18n.T("tui.config.advMediaSet"), s.mediaSet
 	case advIterations:
 		label, value = i18n.T("tui.config.advIterations"), fmt.Sprintf("%d", s.iterations)
 	case advIPVersion:
@@ -498,7 +678,6 @@ func configAdvSettingRow(s configState, j int, cur configRow) string {
 	if focus {
 		valueStyle = valueStyle.Foreground(t.Primary)
 	}
-	// Indent settings under the advanced row; the band keeps the focus column.
 	return " " + configBand(focus) + "   " +
 		lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.PadCells(label, 12)) + "  " +
 		valueStyle.Render("‹ "+value+" ›")

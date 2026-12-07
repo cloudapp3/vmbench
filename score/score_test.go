@@ -253,8 +253,8 @@ func TestEvaluateSourceBacklink(t *testing.T) {
 	if again := mustEvaluate(t, data, Options{}); again.Source.SHA256 != assessment.Source.SHA256 {
 		t.Fatalf("source sha256 not deterministic: %q vs %q", again.Source.SHA256, assessment.Source.SHA256)
 	}
-	if !assessment.Baseline.Provisional {
-		t.Fatal("embedded baseline should disclose provisional status")
+	if assessment.Baseline.Provisional {
+		t.Fatal("calibrated embedded baseline should not be marked provisional")
 	}
 }
 
@@ -627,8 +627,8 @@ func TestEvaluateRevisionPinMismatchFails(t *testing.T) {
 	if _, err := Evaluate(data, Options{RequireRevision: "1999.1"}); err == nil {
 		t.Fatal("Evaluate accepted a mismatched required revision")
 	}
-	assessment := mustEvaluate(t, data, Options{RequireRevision: "2026-09.1"})
-	if assessment.Baseline.Revision != "2026-09.1" {
+	assessment := mustEvaluate(t, data, Options{RequireRevision: "2026-12.1"})
+	if assessment.Baseline.Revision != "2026-12.1" {
 		t.Fatalf("revision = %q", assessment.Baseline.Revision)
 	}
 }

@@ -10,11 +10,20 @@ import (
 )
 
 func runMailSection(ctx context.Context, opts Options, report *CheckupReport) {
+	runMailSectionWithShared(ctx, opts, report, nil)
+}
+
+func runMailSectionWithShared(ctx context.Context, opts Options, report *CheckupReport, shared *sharedRunProbes) {
 	_ = opts
 	section := &report.Mail
 	section.Status = "running"
 	section.StartedTime = time.Now().Unix()
-	results := netio.ProbeMailPorts(ctx, nil)
+	var results []netio.PortProbe
+	if shared != nil {
+		results = shared.mailPorts(ctx)
+	} else {
+		results = netio.ProbeMailPorts(ctx, nil)
+	}
 	section.FinishTime = time.Now().Unix()
 	section.Results = results
 	section.Status, section.Message = summarizeMailResults(results)

@@ -582,7 +582,7 @@ other = "综合测试完成"
 other = "◈ 评测配置"
 
 [tui.config.description]
-other = "默认全开 — 不测的项目取消勾选，回车开始"
+other = "默认全开 — 按 [p] 切换预设 · [c] 三网测速 · 回车开始"
 
 [tui.config.start]
 other = "▶ 开始评测"
@@ -630,7 +630,7 @@ other = "自动更新"
 other = "sysbench · openssl · fio"
 
 [tui.config.sectionDesc.network_info]
-other = "CPU / 内存 / 内核"
+other = "公网 IP · ASN · NAT"
 
 [tui.config.sectionDesc.route]
 other = "国内三网回程"
@@ -673,3 +673,90 @@ other = "无数据"
 
 [tui.checkupResults.moreItems]
 other = "... 另有 {{.Count}} 项 (见 JSON/HTML 报告)"
+
+[tui.tools.fetching]
+other = "正在下载缺失工具 ({{.Tools}})..."
+
+[tui.tools.fetched]
+other = "已下载 {{.Tools}}"
+
+[tui.tools.fetchFailed]
+other = "工具下载失败: {{.Tool}}: {{.Err}} (继续执行;受影响工作负载将报错)"
+
+[tui.hint.preset]
+other = "预设"
+
+[tui.hint.chinaISP]
+other = "三网测速"
+
+[tui.hint.exportMarkdown]
+other = "直贴MD"
+
+[tui.hint.share]
+other = "上传分享"
+
+[tui.config.presetCustom]
+other = "自定义"
+
+[tui.config.advPreset]
+other = "场景预设"
+
+[tui.config.advSpeed]
+other = "测速源"
+
+[tui.config.advMediaSet]
+other = "解锁区域"
+
+[tui.config.speedMode.cfOnly]
+other = "Cloudflare"
+
+[tui.config.speedMode.cfAndChina]
+other = "CF + 国内三网"
+
+[tui.config.speedMode.chinaOnly]
+other = "仅国内三网"
+
+[tui.checkupResults.shareConfirmPrompt]
+other = "确认上传已脱敏报告并生成在线分享链接? [y] 确认上传 · [n] 取消"
+
+[tui.checkupResults.sharingNow]
+other = "正在上传脱敏报告..."
+
+[tui.checkupResults.shareReady]
+other = "分享链接: {{.URL}}"
+
+[tui.toast.copiedClipboard]
+other = "已复制剪贴板"
+
+[tui.toast.shared]
+other = "已生成链接 → {{.URL}}"
+
+[tui.toast.shareFailed]
+other = "分享失败: {{.Err}}"
+
+[tui.config.advPingScope]
+other = "延迟范围"
+
+[tui.config.pingScope.core]
+other = "核心4城+科研"
+
+[tui.config.pingScope.all]
+other = "核心+31省大包"
+
+[tui.config.pingScope.provinces]
+other = "仅31省大包"
+
+[tui.config.speedMode.cfAndGlobal]
+other = "CF + 国际互连"
+
+[tui.config.speedMode.cfChinaGlobal]
+other = "CF+三网+国际"
+
+[tui.config.speedMode.globalOnly]
+other = "仅国际互连"
+
+[tui.hint.globalSpeed]
+other = "切换海外六大区国际互连测速"
+
+[tui.hint.pingScope]
+other = "切换大陆 31 省三网大包延迟范围"

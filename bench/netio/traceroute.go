@@ -15,14 +15,15 @@ import (
 	"time"
 
 	"github.com/cloudapp3/vmbench/bench"
+	"github.com/cloudapp3/vmbench/internal/netx"
 	"github.com/cloudapp3/vmbench/nodecatalog"
 )
 
 const (
 	maxTTL                 = 30
-	traceTimeout           = 45 * time.Second
+	traceTimeout           = 15 * time.Second
 	tracePort              = 80
-	maxConcurrentTraces    = 4
+	maxConcurrentTraces    = 10
 	maxTraceErrorOutputLen = 256
 )
 
@@ -126,9 +127,93 @@ type traceProbeEvidence struct {
 	err                error
 }
 
-// ProbeTracerouteTargets runs system traceroute commands against the provided targets.
+// ProbeTracerouteTargets runs in-process TCP TTL + ICMP route probing first
+// and falls back to external traceroute commands only when needed.
 func ProbeTracerouteTargets(ctx context.Context, targets []TraceTarget) ([]TraceProbeResult, error) {
-	return probeTracerouteTargetEvidence(ctx, targets, systemTracerouteTargetEvidence)
+	return probeTracerouteTargetEvidence(ctx, targets, hybridTracerouteTargetEvidence)
+}
+
+func hybridTracerouteTargetEvidence(ctx context.Context, target TraceTarget) traceProbeEvidence {
+	port := target.Port
+	if port <= 0 {
+		port = tracePort
+	}
+	targetIP, err := resolveTraceTargetForFamily(ctx, target.Endpoint, target.IPFamily)
+	if err != nil {
+		return traceProbeEvidence{protocol: "none", tool: "resolver", err: err}
+	}
+	traceCtx, cancel := context.WithTimeout(ctx, traceTimeout)
+	defer cancel()
+
+	var bestHops []Hop
+	bestProto := ""
+	bestTool := ""
+	validCount := func(hs []Hop) int {
+		n := 0
+		for _, h := range hs {
+			if h.IP != "" && !h.Timeout {
+				n++
+			}
+		}
+		return n
+	}
+
+	if tcpHops, reached, tcpErr := inprocTCPTrace(traceCtx, targetIP, port, maxTTL); tcpErr == nil && len(tcpHops) > 0 {
+		if reached {
+			return traceProbeEvidence{
+				resolvedTarget:     targetIP,
+				destinationReached: true,
+				hops:               tcpHops,
+				protocol:           "tcp",
+				tool:               "inproc-tcp",
+			}
+		}
+		bestHops = tcpHops
+		bestProto = "tcp"
+		bestTool = "inproc-tcp"
+	}
+
+	if icmpHops, reached, icmpErr := inprocICMPTrace(traceCtx, targetIP, maxTTL); icmpErr == nil && len(icmpHops) > 0 {
+		if reached {
+			return traceProbeEvidence{
+				resolvedTarget:     targetIP,
+				destinationReached: true,
+				hops:               icmpHops,
+				protocol:           "icmp",
+				tool:               "inproc-icmp",
+			}
+		}
+		if validCount(icmpHops) > validCount(bestHops) {
+			bestHops = icmpHops
+			bestProto = "icmp"
+			bestTool = "inproc-icmp"
+		}
+	}
+
+	if validCount(bestHops) >= 2 {
+		return traceProbeEvidence{
+			resolvedTarget:     targetIP,
+			destinationReached: traceDestinationReached(bestHops, targetIP),
+			hops:               bestHops,
+			protocol:           bestProto,
+			tool:               bestTool,
+		}
+	}
+
+	sysEv := systemTracerouteWithEvidence(traceCtx, targetIP, target.IPFamily, port, exec.LookPath, runTraceCommand)
+	if sysEv.err == nil && (sysEv.destinationReached || validCount(sysEv.hops) > validCount(bestHops)) {
+		return sysEv
+	}
+	if len(bestHops) > 0 {
+		return traceProbeEvidence{
+			resolvedTarget:     targetIP,
+			destinationReached: traceDestinationReached(bestHops, targetIP),
+			hops:               bestHops,
+			protocol:           bestProto,
+			tool:               bestTool,
+		}
+	}
+	return sysEv
 }
 
 func probeTracerouteTargets(ctx context.Context, targets []TraceTarget, probe func(context.Context, string) ([]Hop, error)) ([]TraceProbeResult, error) {
@@ -395,7 +480,7 @@ func resolveTraceTarget(ctx context.Context, host string) (string, error) {
 }
 
 func resolveTraceTargetForFamily(ctx context.Context, host, family string) (string, error) {
-	return resolveTraceTargetWith(ctx, host, family, net.DefaultResolver.LookupIPAddr)
+	return resolveTraceTargetWith(ctx, host, family, netx.DefaultResolver().LookupIPAddr)
 }
 
 func resolveTraceTargetWith(ctx context.Context, host, family string, lookup func(context.Context, string) ([]net.IPAddr, error)) (string, error) {

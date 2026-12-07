@@ -241,7 +241,7 @@ func newCheckupSections(sel checkup.SectionSelector) []checkupSection {
 func startCheckup(m Model, opts checkup.Options) (tea.Model, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
-	m.checkupEventCh = make(chan checkup.Event, 50)
+	m.checkupEventCh = make(chan checkup.Event, 256)
 	m.checkupSections = newCheckupSections(opts.Sections)
 	m.eventLog = m.eventLog[:0]
 	m.startedAt = time.Now()

@@ -8,7 +8,7 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 
 - 原始指标，不做总分
 - 结构化报告
-- TUI / CLI 双入口，TUI 内支持主题切换、全页滚动、帮助页、鼠标操作、历史记录对比与 workload 详情
+- TUI / CLI 双入口，TUI 内支持主题切换、全页滚动、帮助页、鼠标操作、历史记录浏览与 workload 详情
 - 适合自动化采集和横向对比
 - 一条命令双形态：不带参数只测硬件，`--preset` / `--only` 选择网络 section 后提供类似 YABS 的一键完整体检（含全部网络诊断）
 - 结构像 ECS：按模块、按场景、按原始指标展示
@@ -22,8 +22,7 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 - **流媒体检测**：UnlockTests 全平台 200+ 流媒体/AI 服务解锁状态（可按地区子集运行）
 - **速度测试**：Cloudflare / Speedtest.net / Speedtest.cn / iperf3，以及三网（电信/联通/移动）provider
 - **报告输出**：console / JSON / HTML
-- **结果对比**：自动识别 benchmark/体检，按兼容的原始指标比较两份或更多报告
-- **本地历史**：安全保存、查询、删除并比较最近 N 份报告
+- **本地历史**：安全保存、查询和删除报告
 - **MCP 调用**：通过 `vmbench mcp serve --transport stdio` 暴露给大模型客户端
 
 ## 测试维度
@@ -33,7 +32,7 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 - Memory：sysbench 顺序读/写带宽、随机读延迟；STREAM / mbw 可选启用
 - Disk：fio 4K 随机读/写 Q1/Q32、1M 顺序读/写 Q1/Q8；dd sequential write/read 可选启用，Linux read 使用 direct I/O
 - Windows：默认使用 WinSAT CPU / memory / disk
-- 说明：硬件跑分只依赖外部工具；CLI 只为当前 filter 会命中的 workload 预检缺失工具，并提示可用的 Debian/Ubuntu 安装命令与 `vmbench tools fetch`（pin 版静态二进制，装到用户缓存目录，不改动系统），受影响 workload 仍进入结构化 error，不回退到进程内算法
+- 说明：硬件跑分只依赖外部工具；CLI/TUI 为当前 filter 会命中的 workload 预检缺失工具，缺 fio/sysbench 时先自动下载 pin 版静态二进制（Linux，装到用户缓存目录，不改动系统；`--no-tools-fetch`/`VMBENCH_NO_TOOLS_FETCH` 可关）。下载失败或下载被关闭时回退原行为：提示 Debian/Ubuntu 安装命令与 `vmbench tools fetch`，受影响 workload 进入结构化 error，不回退到进程内算法
 
 ### Network
 - Network Info：本机虚拟化 + 公网 IPv4/IPv6、ASN、provider、location 与 `direct/translated/unknown` NAT 证据
@@ -44,6 +43,8 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 - Reachability：Google/GitHub/Cloudflare HTTPS 与 Telegram DC TCP 可达性，保留 latency/status/error
 - Mail：顺序探测 25/465/587/2525/110/143/993/995，并区分 `open|refused|timeout|error`
 - Media：Netflix / YouTube / Disney+ / ChatGPT / TikTok / Prime 等
+
+完整体检按硬件、并行网络诊断、带宽测速的顺序执行。开启 Mail 与 IP 质量时，两项共享一次邮件端口探测。部分硬件采样和测速窗口已缩短，跨版本比较吞吐与延迟时应结合采样窗口及镜像来源。
 
 ## 输出模型
 
@@ -56,7 +57,7 @@ vmbench 输出的是原始测量数据：
 - optional cumulative bytes / ops processed（仅语义明确时输出）
 - detail / error
 
-硬件默认 workload 会拆分输出 memory read/write/latency 与 fio 4K/1M 多队列深度结果，便于直接比较具体瓶颈；这些细分项仍然只是原始指标。
+硬件默认 workload 会拆分输出 memory read/write/latency 与 fio 4K/1M 多队列深度结果。缺少默认外部工具时，纯 Go 测项以 `(builtin-go)` 标明来源。`--disk-path` 可指定多个目录或自动选择挂载点，`--geekbench-version` 可固定 Geekbench 版本。
 
 原始指标是唯一事实来源。确定性派生评估（综合 index/等级）由独立命令 `vmbench score` 基于版本化基线生成，派生命令不会回写或修改原始报告。
 
@@ -64,7 +65,7 @@ vmbench 输出的是原始测量数据：
 
 ## 界面语言
 
-CLI / TUI / 报告标签支持英文与简体中文（`--lang`、`VMBENCH_LANG`、config.json `lang`、系统 locale 依次优先）。JSON 输出与状态 token 不随语言变化，保证 compare 与历史记录的可比性。
+CLI / TUI / 报告标签支持英文与简体中文（`--lang`、`VMBENCH_LANG`、config.json `lang`、系统 locale 依次优先）。JSON 输出与状态 token 不随语言变化。
 
 ## 使用方式
 
@@ -72,15 +73,16 @@ CLI / TUI / 报告标签支持英文与简体中文（`--lang`、`VMBENCH_LANG`�
 vmbench --json-out report.json
 vmbench --filter 'sysbench|fio|OpenSSL'
 vmbench --hardware-tool sysbench,openssl,fio,dd
-vmbench --preset quick
+vmbench checkup --preset quick --lang zh-CN
 vmbench --preset website
 vmbench --only ping,mail
+vmbench --only ping --ping-scope provinces
+vmbench --only speed --speed-provider global
+vmbench --only ip_quality
 vmbench --ip-version dual
 vmbench --quiet --json-out checkup.json
 vmbench --node-catalog auto --node-revision 2026-07-13.1 --save-history
 vmbench mcp serve --transport stdio
-vmbench compare a.json b.json
-vmbench history compare --last 3
 vmbench score report.json
 vmbench nodes list --node-catalog embedded
 vmbench nodes health --node-catalog auto --ip-family v6
@@ -90,16 +92,18 @@ vmbench nodes health --node-catalog auto --ip-family v6
 
 ## 体检场景预设
 
-不带 section 参数时默认只跑 hardware（等价 v0.7.0 的 `vmbench run`）；`--preset` 用于按 VPS 使用场景选择 section，让新用户保持一键体验，也让自动化任务可以稳定复用同一组维度。
+不带 section 参数时默认只跑 hardware（等价 v0.7.0 的 `vmbench run`）；`--preset` 用于按 VPS 使用场景选择 section，让新用户保持一键体验，也让自动化任务可以稳定复用同一组维度。`full` 是 TUI 默认全选清单的 CLI 等价物，供脚本/CI 免 TTY 跑完整体检。
 
 | Preset | 使用场景 | Sections |
 |---|---|---|
+| `full` | 完整体检，TUI 默认全选的等价物 | 全部九个 section |
 | `quick` | 快速概览，接近 YABS 的轻量一键体验 | `hardware,network_info,speed,ip_quality` |
 | `website` | 建站 / 服务端部署 | `hardware,network_info,route,ping,speed,ip_quality,reachability,mail` |
 | `proxy` | 代理 / 解锁 / 网络体验 | `network_info,route,ping,speed,ip_quality,reachability,media` |
 | `mail` | 邮件服务器可用性 | `network_info,route,ip_quality,mail` |
 
-预设只是 section 选择，不改变输出模型，也不产生综合分。仍可用：
+预设提供 section 和探测默认值。 `full` 与 `proxy` 默认运行核心延迟和 31 省三网矩阵，并启用 `cloudflare,global`。
+
 
 ```bash
 vmbench --preset proxy --ip-version dual
@@ -145,7 +149,13 @@ vmbench nodes health --node-catalog auto --kind route --ip-family v6 --json
 
 更新流程要求显式 Ed25519 公钥，先验证 detached signature 和严格 schema，再原子替换缓存；Unix 文件 mode 为 `0600`。签名、revision 或 schema 不满足时 fail-closed，不启动探测也不覆盖旧缓存。
 
-`vmbench` 可用 `--save-history [--history-tag TAG]` 保存报告（TUI 跑完自动保存）；也可用 `history add/list/show/delete` 管理已有 JSON，`history compare --last N` 比较最近 N 份同类型报告。CLI 的 `--json-out` / `--html` 导出和 history 都先写同目录临时文件、sync 后 rename（`--json PATH` 旧拼写仍接受但打印弃用提示）；Unix 导出/历史文件 mode 为 `0600`，其他平台仍应依赖系统 ACL 保护。报告可能包含 hostname、公网 IP 和 route hops。`vmbench share <report.json|->` 是唯一的上传出口：显式授权（基准、TUI、MCP 均不触发，MCP v1 无 share 工具），payload 走与报告同源的脱敏并在其上额外掩掉结构化 hostname，上传前先在 stderr 打印脱敏清单，尾注只陈述实际发生的脱敏；provider 默认链 `dpaste,0x0,paste_rs`（可用 `--provider` 覆盖），网络错误 / 5xx / 403 / 429 时依次回退，其余 4xx 终态，同一 payload 最多成功上传一次。Route/Ping 报告区分 catalog protocol 与实际 `probe_protocol/probe_tool`；体检 Compare 只有在 unit、实际 protocol/IP family、provider/probe tool、target/node 以及需要时 catalog revision 全部兼容时才计算 delta。不兼容值仍展示，但明确给出 reason。Route 还必须显式为 `status=ok` 且 `destination_reached=true`，旧报告没有到达证据时不计算 delta。Mail 只比较 `status=open` 的成功连接延迟，拒绝、超时和错误耗时不参与 latency delta。
+`vmbench` 可用 `--save-history [--history-tag TAG]` 保存报告（TUI 跑完自动保存）。`history add/list/show/delete` 管理已有 JSON，`share --last` 和 `score --last` 读取最近一份报告。CLI 的 JSON/HTML 导出和历史记录通过同目录临时文件原子写入。Unix 文件权限为 `0600`，其他平台依赖系统 ACL。
+
+分享需要显式授权，可运行 `vmbench share`、在测评时传入 `--share`，或在 TUI 体检结果页按 `u` 确认上传。客户端默认掩掉本机公网 IP 和结构化 hostname，MCP v1 不提供上传工具。默认链依次为 `bench_hub,dpaste,0x0,paste_rs`。`vmbench serve-share` 接受分享内容，对结构化报告再次脱敏，并提供可复制论坛 Markdown 的结果页。
+
+CLI 和 Markdown 会根据实际采集结果展示机型配置、超售迹象、网络底细、回程线路及综合表现。终端加 `--verbose` 可展开诊断细节。查看 31 省延迟用 `--preset full` 或 `--only ping --ping-scope provinces`。随测随分享的 `--share` 和 TUI 上传优先向 `bench_hub` 发送脱敏 JSON，文本服务收到 Markdown。
+
+Route/Ping 报告区分 catalog protocol 与实际 `probe_protocol/probe_tool`。只有 unit、实际 protocol/IP family、provider/probe tool、target/node 及必要的 catalog revision 兼容时，内部库 `checkupcompare` 才计算 delta。不兼容值保留，并给出原因。Route 还必须显式为 `status=ok` 且 `destination_reached=true`。Mail 只比较 `status=open` 的成功连接延迟。
 
 ## 自升级
 
@@ -154,6 +164,8 @@ vmbench nodes health --node-catalog auto --kind route --ip-family v6 --json
 ## 卸载
 
 `vmbench uninstall` 一条命令移除二进制在机器上创建的一切：先打印删除计划（历史报告条数、已获取的静态工具、TUI 偏好、数据目录、二进制本体），终端交互确认后按「目录 → 二进制本体」顺序删除。二进制最后删除，且其余任何一项失败即保留，卸载可安全重跑。三条边界与安装脚本一致：自定义 `VMBENCH_HISTORY_DIR`（及 `VMBENCH_CONFIG` 重定向位置）下的报告保留；shell 启动文件里的 PATH 条目归 `install.sh --uninstall` 清理，本命令不碰 rc 文件；手动创建的 systemd/launchd unit 只检测提示、不停止不删除。`--dry-run` 只打印计划，`--json` 输出结构化计划/结果供脚本使用，`--yes` 跳过确认；非终端 stdin（含 `install.sh` 的委托调用）跳过确认直接执行。dpkg/rpm 管理的二进制会收到改用包管理器卸载的警告。
+
+省级矩阵采用逐格标注的 TCP 与 ICMP 证据，最多 31 × 3 个结果。 `--ip-version v6` 选择 IPv6 节点，`dual` 模式下省级矩阵显示 IPv4。全球测速覆盖香港、东京、新加坡、美国西岸、美国东岸和欧洲核心，并记录实际命中镜像。IP 信誉并列展示第三方结果和 ASN / 运营主体用途，缺失的来源会显示状态。
 
 ## MCP 给大模型调用
 

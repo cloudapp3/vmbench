@@ -14,18 +14,19 @@ import (
 	"github.com/cloudapp3/vmbench/score"
 )
 
-// runScore implements `vmbench score <report.json|->`: it evaluates a report
-// deterministically against the baseline set and renders the assessment.
+// runScore implements `vmbench score [<report.json|-> | --last]`: it evaluates
+// a report deterministically against the baseline set and renders the assessment.
 func runScore(args []string) int {
 	fs := flag.NewFlagSet("score", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	registerLangFlag(fs)
+	useLast := fs.Bool("last", false, i18n.T("cli.flag.scoreLast"))
 	asJSON := fs.Bool("json", false, i18n.T("cli.flag.scoreJson"))
 	outPath := fs.String("out", "", i18n.T("cli.flag.scoreOut"))
 	baselinePath := fs.String("baseline", "", i18n.T("cli.flag.scoreBaseline"))
 	requireRevision := fs.String("baseline-rev", "", i18n.T("cli.flag.scoreBaselineRev"))
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "Usage: vmbench score <report.json|-> [flags]\n\n"+i18n.T("cli.usage.scoreDetail"))
+		fmt.Fprintln(fs.Output(), "Usage: vmbench score [<report.json|-> | --last] [flags]\n\n"+i18n.T("cli.usage.scoreDetail"))
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -39,15 +40,10 @@ func runScore(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, i18n.T("cli.error.scoreNeedsReport"))
-		return 2
-	}
 
-	data, err := readScoreInput(fs.Arg(0))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.readingReport", map[string]any{"Path": fs.Arg(0), "Err": err.Error()}))
-		return 1
+	data, code := loadReportOrLast(*useLast, fs.Args(), "cli.error.scoreNeedsReport")
+	if code != 0 {
+		return code
 	}
 
 	opts := score.Options{
@@ -109,8 +105,6 @@ func renderAssessment(w io.Writer, assessment score.Assessment) {
 		baselineLine += "  [" + i18n.T("cli.score.baselineProvisional") + "]"
 	}
 	fmt.Fprintln(w, baselineLine)
-	// Source backlink: report kind plus whichever identity fields the report
-	// carried (app version, run timestamp, input digest).
 	var sourceParts []string
 	if assessment.Source.Version != "" {
 		sourceParts = append(sourceParts, "v"+assessment.Source.Version)
@@ -211,8 +205,6 @@ func formatIndex(value float64) string {
 	return strconv.FormatFloat(value, 'f', 1, 64)
 }
 
-// formatScoreValue trims float noise from metric readings. JSON keeps full
-// precision; this is only the console view.
 func formatScoreValue(value float64) string {
 	return strconv.FormatFloat(value, 'g', 6, 64)
 }

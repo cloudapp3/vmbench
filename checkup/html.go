@@ -14,6 +14,12 @@ import (
 )
 
 var htmlTemplate = template.Must(template.New("checkup-report").Funcs(template.FuncMap{
+	"provName":    provinceDisplayName,
+	"provCell":    formatProvinceCell,
+	"dbUsagePair": formatDBUsagePair,
+	"dbFactors":   formatDBFactors,
+	"usageCat":    usageCategoryLabel,
+	"usageMatch":  usageMatchLabel,
 	"defaultText": func(value, fallback string) string {
 		if strings.TrimSpace(value) != "" {
 			return strings.TrimSpace(value)
@@ -255,6 +261,14 @@ ul { margin:8px 0 0; padding-left:20px; }
 {{ range .Ping.Results }}<tr><td>{{ defaultText .ID "-" }}<br><span class="small">catalog {{ defaultText .Protocol "-" }} / probe {{ defaultText .ProbeProtocol "unknown" }} via {{ defaultText .ProbeTool "unknown" }} / {{ defaultText .Source "-" }}</span></td><td>{{ defaultText .Name .Target }}<br><code>{{ formatEndpoint .Target .Port }}</code></td><td>{{ defaultText .City "-" }}</td><td>{{ defaultText .Carrier "-" }} / AS{{ .ASN }}</td><td>{{ defaultText .IPFamily "-" }}</td><td><span class="badge {{ statusClass .ConnectionState }}">{{ defaultText .ConnectionState "unknown" }}</span></td><td>{{ formatFloat .AvgLatencyMs "ms" }}</td><td>{{ formatFloat .JitterMs "ms" }}</td><td>{{ printf "%.1f%%" .PacketLoss }}</td><td>{{ .Sent }}/{{ .Received }}</td><td><span class="badge {{ statusClass .Status }}">{{ defaultText .Status (t "common.unknown") }}</span></td><td>{{ defaultText .Message "-" }}</td></tr>{{ end }}
 </tbody></table></div></section>
 {{ end }}
+{{ with .Ping.ProvinceMatrix }}{{ if .Rows }}
+<section class="section"><h2 id="province-title">{{ t "report.ping.provinceTitle" }} ({{ .PayloadBytes }}B · {{ .OKCells }}/{{ .TotalCells }})</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-labelledby="province-title"><table><thead><tr><th scope="col">{{ t "report.ping.col.province" }}</th><th scope="col">{{ t "report.ping.col.ct" }}</th><th scope="col">{{ t "report.ping.col.cu" }}</th><th scope="col">{{ t "report.ping.col.cm" }}</th><th scope="col">{{ t "report.ping.col.probeMode" }}</th></tr></thead><tbody>
+{{ range .Rows }}<tr><th scope="row">{{ provName . }}</th><td>{{ provCell .CT }}</td><td>{{ provCell .CU }}</td><td>{{ provCell .CM }}</td><td><code>{{ .DominantProtocol }}</code></td></tr>{{ end }}
+</tbody>
+{{ with .CarrierAvgMs }}<tfoot><tr><th scope="row">{{ t "report.ping.provinceAvg" }}</th><td>{{ formatFloat (index . "ct") "ms" }}</td><td>{{ formatFloat (index . "cu") "ms" }}</td><td>{{ formatFloat (index . "cm") "ms" }}</td><td></td></tr></tfoot>{{ end }}
+</table></div></section>
+{{ end }}{{ end }}
 
 {{ with .Speed.Result }}
 <section class="section"><h2>{{ sectionLabel "speed" }} · {{ t "report.sh.evidence" }}</h2>
@@ -272,6 +286,8 @@ ul { margin:8px 0 0; padding-left:20px; }
 <section class="section"><h2>{{ sectionLabel "ip_quality" }}</h2>
   {{ with .BasicInfo }}<div class="grid"><div class="metric"><span class="label">IP</span><strong><code>{{ defaultText .IP "-" }}</code></strong><span class="small">source {{ defaultText .Source "unknown" }}</span></div><div class="metric"><span class="label">{{ t "report.checkup.col.asn" }}</span><strong>{{ .ASN }}</strong><span class="small">{{ defaultText .Org .ISP }}</span></div><div class="metric"><span class="label">{{ t "report.sh.location" }}</span><strong>{{ defaultText .CountryCode .Country }}</strong></div><div class="metric"><span class="label">{{ t "report.sh.flags" }}</span><strong>hosting={{ boolText .Hosting }} / proxy={{ boolText .Proxy }}</strong><span class="error">{{ .Error }}</span></div></div>{{ end }}
   {{ with .RiskSummary }}<h3>{{ t "report.sh.riskEvidence" }}</h3><p>{{ defaultText .Summary "-" }}</p><div class="table-wrap"><table><tbody><tr><th>{{ t "report.sh.riskLevel" }}</th><td>{{ defaultText .RiskLevel "unknown" }}</td><th>DNSBL</th><td>{{ boolText .DNSBLSupported }} via {{ defaultText .DNSBLTool "-" }}</td><th>{{ t "report.sh.listed" }}</th><td>{{ .DNSBLListedCount }} {{ range .DNSBLListed }}<code>{{ . }}</code> {{ end }}</td></tr><tr><th>{{ t "report.sh.dnsblDetail" }}</th><td colspan="5">{{ defaultText .DNSBLMessage "-" }}</td></tr></tbody></table></div>{{ end }}
+  {{ with .Usage }}<p><strong>{{ t "report.ipUsage.label" }}:</strong> {{ t "report.ipUsage.asnType" }} = <code>{{ usageCat .ASNType }}</code> · {{ t "report.ipUsage.companyType" }} = <code>{{ usageCat .CompanyType }}</code> <span class="badge {{ if .Consistent }}ok{{ else }}warn{{ end }}">{{ usageMatch .MatchStatus }}</span></p>{{ end }}
+  {{ if .Databases }}<h3 id="risk-databases-title">{{ t "report.ipMultiDB.col.db" }}</h3><div class="table-wrap" tabindex="0" role="region" aria-labelledby="risk-databases-title"><table><thead><tr><th scope="col">{{ t "report.ipMultiDB.col.db" }}</th><th scope="col">{{ t "report.ipMultiDB.col.score" }}</th><th scope="col">{{ t "report.ipMultiDB.col.usage" }}</th><th scope="col">{{ t "report.ipMultiDB.col.factors" }}</th><th scope="col">{{ t "report.checkup.col.country" }}</th></tr></thead><tbody>{{ range .Databases }}<tr><th scope="row">{{ .Database }}</th><td>{{ defaultText .Score .Status }}</td><td>{{ dbUsagePair . }}</td><td>{{ dbFactors . }}</td><td>{{ defaultText .CountryCode "-" }}</td></tr>{{ end }}</tbody></table></div>{{ end }}
   {{ with .Score }}<p><strong>{{ t "report.sh.riskDiagnostic" }}: {{ .Total }}/{{ .MaxTotal }} ({{ .Level }})</strong></p>{{ end }}
   {{ with .IPAPIIS }}{{ if .Supported }}<h3>{{ t "report.sh.ipapiCross" }}</h3><p class="small">{{ defaultText .Company "-" }} / {{ defaultText .ASN "-" }} / {{ defaultText .Location "-" }}</p>{{ end }}{{ end }}
   {{ with .SecurityCheck }}<h3>{{ t "report.sh.securityCheck" }}</h3><p class="small"><span class="badge {{ statusClass .Status }}">{{ .Status }}</span> {{ defaultText .Message "" }} {{ if .Binary }}via <code>{{ .Binary }}</code>{{ end }}</p>{{ if .Fields }}<div class="table-wrap"><table><thead><tr><th>{{ t "report.checkup.col.field" }}</th><th>{{ t "report.checkup.col.value" }}</th></tr></thead><tbody>{{ range .Fields }}<tr><td>{{ .Name }}</td><td>{{ .Value }}</td></tr>{{ end }}</tbody></table></div>{{ end }}{{ if .Raw }}<details><summary>Raw output</summary><pre>{{ .Raw }}</pre></details>{{ end }}{{ end }}

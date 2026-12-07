@@ -9,11 +9,24 @@ import (
 	"github.com/cloudapp3/vmbench/bench/netio"
 )
 
+var ipQualityProber = netio.ProbeIPQualityWithOptions
+
 func runIPQualitySection(ctx context.Context, opts Options, report *CheckupReport) {
+	runIPQualitySectionWithShared(ctx, opts, report, nil)
+}
+
+func runIPQualitySectionWithShared(ctx context.Context, opts Options, report *CheckupReport, shared *sharedRunProbes) {
 	section := &report.IPQuality
 	section.Status = "running"
 	section.StartedTime = time.Now().Unix()
-	result, err := netio.ProbeIPQualityWithOptions(ctx, netio.IPQualityOptions{Sources: opts.IPSources})
+	var preprobed []netio.PortProbe
+	if shared != nil {
+		preprobed = shared.mailPorts(ctx)
+	}
+	result, err := ipQualityProber(ctx, netio.IPQualityOptions{
+		Sources:            opts.IPSources,
+		PreprobedMailPorts: preprobed,
+	})
 	section.FinishTime = time.Now().Unix()
 	section.Result = result
 	if err != nil {

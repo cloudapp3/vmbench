@@ -19,6 +19,7 @@ type Config struct {
 	TimeoutMS       int64           `json:"timeout_ms,omitempty"`
 	Preset          string          `json:"preset,omitempty"`
 	RoutePresets    []string        `json:"route_presets,omitempty"`
+	PingScope       string          `json:"ping_scope,omitempty"`
 	SpeedProviders  []string        `json:"speed_providers,omitempty"`
 	HardwareTools   []string        `json:"hardware_tools,omitempty"`
 	Sections        SectionSelector `json:"sections"`
@@ -102,6 +103,7 @@ func NewCheckupReport(opts Options) CheckupReport {
 			TimeoutMS:       norm.Timeout.Milliseconds(),
 			Preset:          norm.Preset,
 			RoutePresets:    append([]string(nil), norm.RoutePresets...),
+			PingScope:       norm.PingScope,
 			SpeedProviders:  append([]string(nil), norm.SpeedProviders...),
 			HardwareTools:   append([]string(nil), norm.HardwareTools...),
 			Sections:        norm.Sections,
@@ -116,7 +118,7 @@ func NewCheckupReport(opts Options) CheckupReport {
 		Hardware:     HardwareSection{SectionState: SectionState{Enabled: norm.Sections.Hardware}},
 		NetworkInfo:  NetworkInfoSection{SectionState: SectionState{Enabled: norm.Sections.NetworkInfo}, IPVersion: norm.IPVersion},
 		Route:        RouteSection{SectionState: SectionState{Enabled: norm.Sections.Route}, RoutePresets: append([]string(nil), norm.RoutePresets...), IPVersion: norm.IPVersion},
-		Ping:         PingSection{SectionState: SectionState{Enabled: norm.Sections.Ping}, IPVersion: norm.IPVersion},
+		Ping:         PingSection{SectionState: SectionState{Enabled: norm.Sections.Ping}, IPVersion: norm.IPVersion, PingScope: norm.PingScope},
 		Speed:        SpeedSection{SectionState: SectionState{Enabled: norm.Sections.Speed}},
 		IPQuality:    IPQualitySection{SectionState: SectionState{Enabled: norm.Sections.IPQuality}},
 		Reachability: ReachabilitySection{SectionState: SectionState{Enabled: norm.Sections.Reachability}},

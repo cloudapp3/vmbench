@@ -73,6 +73,10 @@ func helpFor(p page) []helpEntry {
 		return []helpEntry{
 			{keys: "↑↓/jk", descKey: "tui.hint.nav", short: true},
 			{keys: "spc/x", descKey: "tui.hint.toggle", short: true},
+			{keys: "p", descKey: "tui.hint.preset", short: false},
+			{keys: "c", descKey: "tui.hint.chinaISP", short: false},
+			{keys: "g", descKey: "tui.hint.globalSpeed", short: false},
+			{keys: "d", descKey: "tui.hint.pingScope", short: false},
 			{keys: "1-9", descKey: "tui.hint.digits", short: false},
 			{keys: "↵", descKey: "tui.hint.start", short: true},
 			{keys: "←→", descKey: "tui.hint.choose", short: true},
@@ -80,6 +84,11 @@ func helpFor(p page) []helpEntry {
 		}
 	case pageCheckupResults:
 		return []helpEntry{
+			{keys: "tab", descKey: "tui.hint.view", short: true},
+			{keys: "↑↓/jk", descKey: "tui.hint.nav", short: false},
+			{keys: "m", descKey: "tui.hint.exportMarkdown", short: true},
+			{keys: "s", descKey: "tui.hint.save", short: true},
+			{keys: "u", descKey: "tui.hint.share", short: true},
 			{keys: "esc/q", descKey: "tui.hint.back", short: true},
 		}
 	case pageHistory:

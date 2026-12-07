@@ -69,6 +69,16 @@ jobs:
             goarch: arm64
           - goos: windows
             goarch: amd64
+          - goos: linux
+            goarch: "386"
+          - goos: linux
+            goarch: arm
+          - goos: linux
+            goarch: riscv64
+          - goos: freebsd
+            goarch: amd64
+          - goos: freebsd
+            goarch: arm64
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

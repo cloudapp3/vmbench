@@ -55,7 +55,16 @@ type RunConfig struct {
 // RunAll executes workloads according to config and returns their measured results.
 func RunAll(ctx context.Context, workloads []Workload, config RunConfig) ([]BenchResult, []string) {
 	filtered := filterWorkloads(workloads, config.Filter)
+	defer cleanupWorkloads(filtered)
 	return runAllSequential(ctx, filtered, config)
+}
+
+func cleanupWorkloads(workloads []Workload) {
+	for _, w := range workloads {
+		if cleaner, ok := w.(CleanupWorkload); ok {
+			cleaner.Cleanup()
+		}
+	}
 }
 
 func runAllSequential(ctx context.Context, workloads []Workload, config RunConfig) ([]BenchResult, []string) {

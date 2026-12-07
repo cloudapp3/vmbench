@@ -46,7 +46,7 @@ func ProbeDownload(ctx context.Context, node SpeedNode) (*DownloadProbeResult, e
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return nil, fmt.Errorf("download %s: HTTP %d", node.Name, resp.StatusCode)
 	}
 

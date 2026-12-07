@@ -22,6 +22,8 @@ import (
 	"github.com/cloudapp3/vmbench/nodecatalog"
 	"github.com/cloudapp3/vmbench/redact"
 	gbreport "github.com/cloudapp3/vmbench/report"
+	"github.com/cloudapp3/vmbench/share"
+	"github.com/cloudapp3/vmbench/toolbin"
 	"github.com/cloudapp3/vmbench/tui"
 )
 
@@ -31,6 +33,7 @@ import (
 // and produces a run report; any wider selection runs the composite checkup.
 type benchmarkFlags struct {
 	iterations      int
+	iterationsSet   bool
 	filter          string
 	diskPath        string
 	timeout         time.Duration
@@ -40,8 +43,10 @@ type benchmarkFlags struct {
 	markdownOut     string
 	preset          string
 	routePreset     string
+	pingScope       string
 	speedProvider   string
 	hardwareTool    string
+	geekbenchVer    string
 	iperfHost       string
 	only            string
 	skip            string
@@ -49,13 +54,18 @@ type benchmarkFlags struct {
 	mediaSet        string
 	ipSource        string
 	redact          string
+	share           bool
+	shareProvider   string
+	shareEndpoint   string
 	saveHistory     bool
 	historyTag      string
 	catalogSource   string
 	catalogRevision string
 	catalogCache    string
 	quiet           bool
+	verbose         bool
 	autoSwap        bool
+	noToolsFetch    bool
 }
 
 func newBenchmarkFlags() *benchmarkFlags {
@@ -64,6 +74,7 @@ func newBenchmarkFlags() *benchmarkFlags {
 		mediaSet:      checkup.DefaultMediaSet(),
 		ipSource:      "builtin",
 		redact:        string(redact.Default),
+		shareProvider: share.DefaultProviders,
 		catalogSource: nodecatalog.SourceEmbedded,
 	}
 }
@@ -74,7 +85,7 @@ func newBenchmarkFlagSet(bf *benchmarkFlags) *flag.FlagSet {
 	fs := flag.NewFlagSet("vmbench", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	registerLangFlag(fs)
-	fs.IntVar(&bf.iterations, "iterations", 3, i18n.T("cli.flag.iterations"))
+	fs.IntVar(&bf.iterations, "iterations", 1, i18n.T("cli.flag.iterations"))
 	fs.StringVar(&bf.filter, "filter", "", i18n.T("cli.flag.filter"))
 	fs.StringVar(&bf.diskPath, "disk-path", "", i18n.T("cli.flag.diskPath"))
 	fs.Var(durationValue{&bf.timeout}, "timeout", i18n.T("cli.flag.timeout"))
@@ -84,8 +95,10 @@ func newBenchmarkFlagSet(bf *benchmarkFlags) *flag.FlagSet {
 	fs.StringVar(&bf.markdownOut, "markdown", "", i18n.T("cli.flag.markdown"))
 	fs.StringVar(&bf.preset, "preset", "", i18n.T("cli.flag.preset"))
 	fs.StringVar(&bf.routePreset, "route-presets", "", i18n.T("cli.flag.routePresets"))
+	fs.StringVar(&bf.pingScope, "ping-scope", "", i18n.T("cli.flag.pingScope"))
 	fs.StringVar(&bf.speedProvider, "speed-provider", "", i18n.T("cli.flag.speedProvider"))
 	fs.StringVar(&bf.hardwareTool, "hardware-tool", "", i18n.T("cli.flag.hardwareTool"))
+	fs.StringVar(&bf.geekbenchVer, "geekbench-version", "", i18n.T("cli.flag.geekbenchVersion"))
 	fs.StringVar(&bf.iperfHost, "iperf-host", "", i18n.T("cli.flag.iperfHost"))
 	fs.StringVar(&bf.only, "only", "", i18n.T("cli.flag.only"))
 	fs.StringVar(&bf.skip, "skip", "", i18n.T("cli.flag.skip"))
@@ -93,10 +106,15 @@ func newBenchmarkFlagSet(bf *benchmarkFlags) *flag.FlagSet {
 	fs.StringVar(&bf.mediaSet, "media-set", bf.mediaSet, i18n.T("cli.flag.mediaSet"))
 	fs.StringVar(&bf.ipSource, "ip-quality-source", bf.ipSource, i18n.T("cli.flag.ipQualitySource"))
 	fs.StringVar(&bf.redact, "redact", bf.redact, i18n.T("cli.flag.redact"))
+	fs.BoolVar(&bf.share, "share", false, i18n.T("cli.flag.benchShare"))
+	fs.StringVar(&bf.shareProvider, "share-provider", bf.shareProvider, i18n.T("cli.flag.shareProvider"))
+	fs.StringVar(&bf.shareEndpoint, "share-endpoint", "", i18n.T("cli.flag.shareEndpoint"))
 	fs.BoolVar(&bf.saveHistory, "save-history", false, i18n.T("cli.flag.saveHistory"))
 	fs.StringVar(&bf.historyTag, "history-tag", "", i18n.T("cli.flag.historyTag"))
 	fs.BoolVar(&bf.quiet, "quiet", false, i18n.T("cli.flag.quiet"))
+	fs.BoolVar(&bf.verbose, "verbose", false, i18n.T("cli.flag.verbose"))
 	fs.BoolVar(&bf.autoSwap, "auto-swap", false, i18n.T("cli.flag.autoSwap"))
+	fs.BoolVar(&bf.noToolsFetch, "no-tools-fetch", false, i18n.T("cli.flag.noToolsFetch"))
 	fs.StringVar(&bf.catalogSource, "node-catalog", bf.catalogSource, i18n.T("cli.flag.nodeCatalog"))
 	fs.StringVar(&bf.catalogRevision, "node-revision", "", i18n.T("cli.flag.nodeRevision"))
 	fs.StringVar(&bf.catalogCache, "node-cache", "", i18n.T("cli.flag.nodeCache"))
@@ -161,17 +179,17 @@ func runBenchmark(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	// A lone --lang only switches the interface language: with a terminal it
-	// opens the TUI (persisting the choice on exit, as always); without one
-	// it persists the preference directly instead of failing to render.
 	langOnly := true
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "iterations" {
+			bf.iterationsSet = true
+		}
 		if f.Name != "lang" {
 			langOnly = false
 		}
 	})
 	if langOnly {
-		if !stdinIsInteractiveTTY() {
+		if !interactiveTTY() {
 			cfg := tui.LoadConfig()
 			if langFlagSeen == "auto" {
 				cfg.Lang = "" // omitempty: back to auto
@@ -200,6 +218,9 @@ func runBenchmark(args []string) int {
 		return code
 	}
 	if sections.HardwareOnly() {
+		if (bf.markdownOut != "" || bf.share) && strings.TrimSpace(bf.preset) == "" && strings.TrimSpace(bf.only) == "" && strings.TrimSpace(bf.skip) == "" {
+			fmt.Fprintln(os.Stderr, i18n.T("cli.notice.hardwareOnlyShareHint"))
+		}
 		return bf.runHardwareOnly(filterRE)
 	}
 	return bf.runCheckupSections(sections, routePresets, ipVersion, filterRE)
@@ -220,6 +241,10 @@ func (bf *benchmarkFlags) validate(fs *flag.FlagSet) (*regexp.Regexp, int) {
 		fmt.Fprintln(os.Stderr, i18n.T("cli.error.timeoutNegative"))
 		return nil, 2
 	}
+	if gbv := strings.TrimSpace(bf.geekbenchVer); gbv != "" && gbv != "4" && gbv != "5" && gbv != "6" {
+		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.badGeekbenchVersion", map[string]any{"Value": gbv}))
+		return nil, 2
+	}
 	var filterRE *regexp.Regexp
 	bf.filter = strings.TrimSpace(bf.filter)
 	if bf.filter != "" {
@@ -231,6 +256,15 @@ func (bf *benchmarkFlags) validate(fs *flag.FlagSet) (*regexp.Regexp, int) {
 	}
 	if strings.TrimSpace(bf.historyTag) != "" && !bf.saveHistory {
 		fmt.Fprintln(os.Stderr, i18n.T("cli.error.historyTagRequiresSave"))
+		return nil, 2
+	}
+	if bf.share {
+		if _, err := share.ParseProviders(bf.shareProvider, bf.shareEndpoint); err != nil {
+			fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.wrap", map[string]any{"Err": err.Error()}))
+			return nil, 2
+		}
+	} else if strings.TrimSpace(bf.shareEndpoint) != "" {
+		fmt.Fprintln(os.Stderr, i18n.T("cli.error.shareEndpointRequiresShare"))
 		return nil, 2
 	}
 	switch strings.ToLower(strings.TrimSpace(bf.ipVersion)) {
@@ -258,6 +292,10 @@ func (bf *benchmarkFlags) validate(fs *flag.FlagSet) (*regexp.Regexp, int) {
 	}
 	if bad := invalidCSVValue(bf.routePreset, checkup.StandardizeRoutePresets); bad != "" {
 		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.unknownRoutePreset", map[string]any{"Value": bad}))
+		return nil, 2
+	}
+	if _, ok := checkup.NormalizePingScope(bf.pingScope); !ok {
+		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.badPingScope", map[string]any{"Value": bf.pingScope}))
 		return nil, 2
 	}
 	if bad := invalidCSVValue(bf.speedProvider, checkup.StandardizeSpeedProviders); bad != "" {
@@ -299,8 +337,6 @@ func (bf *benchmarkFlags) resolveSections() (checkup.SectionSelector, []string, 
 	routePresets := parseHosts(bf.routePreset)
 	ipVersion := bf.ipVersion
 	if strings.TrimSpace(bf.preset) != "" && strings.TrimSpace(bf.only) != "" {
-		// --only silently replaced the whole preset selection before; make
-		// the conflict explicit instead.
 		fmt.Fprintln(os.Stderr, i18n.T("cli.error.presetOnlyConflict"))
 		return checkup.SectionSelector{}, nil, "", 2
 	}
@@ -343,25 +379,30 @@ func (bf *benchmarkFlags) resolveSections() (checkup.SectionSelector, []string, 
 
 // runHardwareOnly is the former `vmbench run` execution path.
 func (bf *benchmarkFlags) runHardwareOnly(filterRE *regexp.Regexp) int {
+	iters := bf.iterations
+	if !bf.iterationsSet {
+		iters = 3
+	}
 	runOptions, err := vmbench.NormalizeOptions(vmbench.Options{
-		DiskPath:      bf.diskPath,
-		Timeout:       bf.timeout,
-		Iterations:    bf.iterations,
-		Filter:        bf.filter,
-		Engine:        "external",
-		HardwareTools: parseHosts(bf.hardwareTool),
-		Redact:        redact.Mode(bf.redact),
-		OnEvent:       progressPrinter(!bf.quiet),
+		DiskPath:         bf.diskPath,
+		Timeout:          bf.timeout,
+		Iterations:       iters,
+		Filter:           bf.filter,
+		Engine:           "external",
+		HardwareTools:    parseHosts(bf.hardwareTool),
+		GeekbenchVersion: strings.TrimSpace(bf.geekbenchVer),
+		Redact:           redact.Mode(bf.redact),
+		OnEvent:          progressPrinter(!bf.quiet),
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 2
 	}
+	ensureFetchTools(os.Stderr, catalog.MissingHardwareToolsForFilter(runOptions.HardwareTools, filterRE),
+		toolbin.EnsureOptions{Disable: bf.noToolsFetch, Version: vmbench.Version})
 	printHardwareToolPreflight(os.Stderr, runOptions.HardwareTools, filterRE)
 	defer maybeSetupTempSwap(bf, runOptions.HardwareTools, filterRE)()
-	// SIGINT/SIGTERM cancel the run context instead of killing the process:
-	// the partial report is still written, history still saved, and deferred
-	// temp-file cleanup (fio/dd workloads, temp swap) still runs.
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	report := vmbench.RunCore(ctx, runOptions)
@@ -374,20 +415,31 @@ func (bf *benchmarkFlags) runHardwareOnly(filterRE *regexp.Regexp) int {
 		fmt.Fprintln(os.Stderr, i18n.T("cli.notice.interrupted"))
 		return 130
 	}
+	if code != 1 && bf.share {
+		if shareCode := bf.shareReportIfRequested(report); shareCode != 0 {
+			return shareCode
+		}
+	}
 	return code
 }
 
 // runCheckupSections is the former `vmbench checkup` execution path.
 func (bf *benchmarkFlags) runCheckupSections(sections checkup.SectionSelector, routePresets []string, ipVersion string, filterRE *regexp.Regexp) int {
+	iters := 1
+	if bf.iterationsSet {
+		iters = bf.iterations
+	}
 	checkupOptions, err := checkup.NormalizeOptions(checkup.Options{
-		Iterations:       bf.iterations,
+		Iterations:       iters,
 		Filter:           bf.filter,
 		DiskPath:         bf.diskPath,
 		Timeout:          bf.timeout,
 		Preset:           bf.preset,
 		RoutePresets:     routePresets,
+		PingScope:        strings.TrimSpace(bf.pingScope),
 		SpeedProviders:   parseHosts(bf.speedProvider),
 		HardwareTools:    parseHosts(bf.hardwareTool),
+		GeekbenchVersion: strings.TrimSpace(bf.geekbenchVer),
 		Sections:         sections,
 		IperfHosts:       parseHosts(bf.iperfHost),
 		IPVersion:        ipVersion,
@@ -404,11 +456,11 @@ func (bf *benchmarkFlags) runCheckupSections(sections checkup.SectionSelector, r
 		return 2
 	}
 	if checkupOptions.Sections.Hardware {
+		ensureFetchTools(os.Stderr, catalog.MissingHardwareToolsForFilter(checkupOptions.HardwareTools, filterRE),
+			toolbin.EnsureOptions{Disable: bf.noToolsFetch, Version: vmbench.Version})
 		printHardwareToolPreflight(os.Stderr, checkupOptions.HardwareTools, filterRE)
 		defer maybeSetupTempSwap(bf, checkupOptions.HardwareTools, filterRE)()
 	}
-	// Same interrupt contract as the hardware path: cancel, keep the partial
-	// report, run deferred cleanup, exit 130.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	report := checkup.Run(ctx, checkupOptions)
@@ -421,7 +473,32 @@ func (bf *benchmarkFlags) runCheckupSections(sections checkup.SectionSelector, r
 		fmt.Fprintln(os.Stderr, i18n.T("cli.notice.interrupted"))
 		return 130
 	}
+	if code != 1 && bf.share {
+		if shareCode := bf.shareReportIfRequested(report); shareCode != 0 {
+			return shareCode
+		}
+	}
 	return code
+}
+
+func (bf *benchmarkFlags) shareReportIfRequested(report any) int {
+	data, err := json.Marshal(report)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.wrap", map[string]any{"Err": err.Error()}))
+		return 1
+	}
+	chain, err := share.ParseProviders(bf.shareProvider, bf.shareEndpoint)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.wrap", map[string]any{"Err": err.Error()}))
+		return 2
+	}
+	mode, _ := redact.Parse(bf.redact)
+	url, code := executeShareUpload(context.Background(), data, share.FormatText, mode, false, chain, bf.shareEndpoint, false, "", true)
+	if code != 0 {
+		return code
+	}
+	fmt.Fprintf(os.Stdout, "\n%s: %s\n", i18n.T("cli.share.resultURL"), url)
+	return 0
 }
 
 func (bf *benchmarkFlags) saveHistoryIfRequested(report any) bool {
@@ -462,21 +539,16 @@ func (bf *benchmarkFlags) writeRunReport(report vmbench.Report) int {
 			return 1
 		}
 	}
-	if err := gbreport.WriteConsole(os.Stdout, report); err != nil {
+	if err := gbreport.WriteConsoleWithOptions(os.Stdout, report, gbreport.ConsoleOptions{Verbose: bf.verbose}); err != nil {
 		return 1
 	}
 	bf.printScoreHint()
-	// Exit 3: the report is complete and usable, but some workloads failed;
-	// exit 1 stays reserved for "no usable report" (write errors).
 	if gbreport.HasFailures(report) {
 		return 3
 	}
 	return 0
 }
 
-// printScoreHint points at the deterministic assessment command after a run
-// wrote a JSON report, so the derived layer is discoverable without reading
-// the docs.
 func (bf *benchmarkFlags) printScoreHint() {
 	if bf.jsonOut != "" {
 		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.notice.scoreHint", map[string]any{"Path": bf.jsonOut}))
@@ -510,20 +582,17 @@ func (bf *benchmarkFlags) writeCheckupReport(report checkup.CheckupReport) int {
 			return 1
 		}
 	}
-	if err := checkup.WriteConsole(os.Stdout, report); err != nil {
+	if err := checkup.WriteConsoleWithOptions(os.Stdout, report, checkup.ConsoleOptions{Verbose: bf.verbose}); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 	bf.printScoreHint()
-	// Exit 3 mirrors the run path: usable report, some sections failed.
 	if report.HasFailures() {
 		return 3
 	}
 	return 0
 }
 
-// invalidSectionName returns the first unrecognized section value, resolving
-// aliases through checkup.NormalizeSectionName so CLI and library agree.
 func invalidSectionName(raw string) string {
 	valid := checkup.SectionIDs()
 	for _, value := range parseHosts(raw) {

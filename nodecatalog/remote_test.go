@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -30,12 +31,12 @@ func withRemote(t *testing.T, manifestURL string) {
 }
 
 // remoteServer serves raw bytes at /nodes.json and counts requests.
-func remoteServer(t *testing.T, raw []byte) (*httptest.Server, *int64) {
+func remoteServer(t *testing.T, raw []byte) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
-	hits := new(int64)
+	hits := new(atomic.Int64)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/nodes.json" {
-			*hits++
+			hits.Add(1)
 			_, _ = w.Write(raw)
 			return
 		}
@@ -79,7 +80,7 @@ func TestLoadAutoFetchesAndCaches(t *testing.T) {
 			t.Fatalf("cache mode = %o, want 600", info.Mode().Perm())
 		}
 	}
-	if *hits == 0 {
+	if hits.Load() == 0 {
 		t.Fatal("manifest was never requested")
 	}
 }
@@ -154,8 +155,8 @@ func TestLoadAutoTriesNextMirrorAfterServerError(t *testing.T) {
 	if loaded.Warning != "" {
 		t.Fatalf("earlier mirror failure must be silent once a later mirror wins, got %q", loaded.Warning)
 	}
-	if *hits != 1 {
-		t.Fatalf("good mirror hits = %d, want 1", *hits)
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("good mirror hits = %d, want 1", got)
 	}
 	if elapsed := time.Since(started); elapsed >= DefaultFetchTimeout {
 		t.Fatalf("chain walk took %s, budget is %s", elapsed, DefaultFetchTimeout)

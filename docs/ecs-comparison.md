@@ -19,7 +19,7 @@
 | 语言/许可证 | Bash / MIT | Go / **GPL-3.0** | Go / MIT |
 | Stars / 创建 | ~7,183★ / 2022-06（维护态） | ~2,334★ / 2024-06 | 0★ / 2026-06（极早期） |
 | 平台 | Linux 为主（FreeBSD 半支持） | Linux/Windows/macOS/FreeBSD/Android；12 种架构（含 386/arm/mips/s390x/riscv64） | Linux/macOS/Windows × amd64/arm64 |
-| 输出 | 彩色控制台 + `test_result.txt` + **pastebin 自动分享链接** | 控制台（中/英菜单）+ `goecs.txt` + **h501.io 自动分享链接** | Console / JSON (schema v2) / HTML + 本地 history + compare |
+| 输出 | 彩色控制台 + `test_result.txt` + **pastebin 自动分享链接** | 控制台（中/英菜单）+ `goecs.txt` + **h501.io 自动分享链接** | Console / JSON (schema v2) / HTML + 本地 history |
 | 运行侵入性 | 会更新包管理器并安装依赖，作者明示"勿在生产环境使用" | 不装依赖、不改 resolver；支持非 root 与离线 | 不装依赖、不改系统；缺外部工具时 fail-closed 输出结构化错误 |
 | 机器可读性 | 无 | 无（纯文本日志） | JSON schema v2、MCP tools、exit code 语义 |
 | 自动化/集成 | 弱（菜单为主，flags 为辅） | 中（flags 较全） | 强（CLI/TUI/MCP 三入口，共享同一校验契约） |
@@ -45,7 +45,7 @@
 | 流媒体解锁 | UnlockTests 二进制 + shell 双版本 | UnlockTests 并发，区域可选（0–22） | UnlockTests 200+ 服务，13 个区域子集（`--media-set`） | 同源同能力 |
 | 热门网站/Telegram | `-web`/`-tgdc` 开关 | 有 | reachability section：Google/GitHub/Cloudflare HTTPS + Telegram DC TCP，带 latency/status | 对齐 |
 | 综合评分 | 无总分（展示原始数据） | 无总分（`-analysis` 为汇总展示） | 原始指标优先；派生评估走独立命令 `vmbench score`（版本化基线，确定性、可复现） | vmbench 多出可复现的派生层，原始指标地位不变 |
-| 交互界面 | 交互式菜单（三层 `-m` 选择） | 菜单 + 完整 flags | Bubble Tea TUI（配置/运行/结果/对比，8 主题，80x24 适配） | 各有取向：菜单更低门槛，TUI 更完整 |
+| 交互界面 | 交互式菜单（三层 `-m` 选择） | 菜单 + 完整 flags | Bubble Tea TUI（配置/运行/结果，8 主题，80x24 适配） | 各有取向：菜单更低门槛，TUI 更完整 |
 | 多语言 | 中文默认，`-en` | 中文默认，`-l en/zh` | CLI/报告为英文；文档有中文 | **vmbench 缺中文输出**，对目标社区是实际门槛 |
 | 硬件工具策略 | 运行时自动安装（改系统） | 内置替代实现/自带二进制 | 外部工具 fail-closed，缺失时结构化报错 + Debian/Ubuntu 安装提示 | 设计取舍：vmbench 不伪造数字，代价是首次使用多一步 `apt install sysbench fio` |
 
@@ -55,8 +55,7 @@
 |---|---|---|---|
 | 分享 | 跑完自动上传 pastebin/h501，拿到链接即可贴帖 | 无；HTML/JSON 在本地磁盘（文档明确：未来上传必须显式授权 + 支持脱敏） | **ECS（决定性）** |
 | 机器可读输出 | 无 | JSON schema v2（envelope、config、provenance、结构化错误） | **vmbench（独有）** |
-| 报告对比 | 无 | `compare` 自动识别 benchmark/体检，兼容性门控后才算 delta | **vmbench（独有）** |
-| 本地历史 | 覆盖式 txt | 原子化 history 存储（0700/0600）+ `history compare --last N` | **vmbench（独有）** |
+| 本地历史 | 覆盖式 txt | 原子化 history 存储（0700/0600） | **vmbench（独有）** |
 | 可复现性 | 测速节点 ID 自动更新，隐式漂移 | 版本化节点 catalog：embedded 离线快照 + revision pin + Ed25519 签名更新 + 报告记录 source/revision/node IDs | **vmbench（独有）** |
 | 语义严格度 | 文本展示为主 | route 必须到达目标才算 ok、RST 不算丢包、mail 只比较 open 延迟、fail-closed 出分 | **vmbench** |
 | 隐私 | IP/路由随分享链接公开扩散 | 报告 0600 权限、不上传、未来分享需显式授权 | **vmbench** |
@@ -91,7 +90,7 @@
 
 ### 4.3 差异化赌注
 
-vmbench 手里 ECS 完全没有的三张牌：**可复现证据链**（节点 revision + 到达性证据 + fail-closed 语义）、**compare/history**（买前测 A 家、买后测 B 家，同一节点口径对比）、**MCP**（让 AI 助手直接测 VPS）。这三者都指向同一个趋势：VPS 测评正在从"人看贴子"向"数据被程序和 AI 消费"演进，ECS 生态在这个方向上没有任何布局。
+vmbench 手里 ECS 完全没有的三张牌：**可复现证据链**（节点 revision + 到达性证据 + fail-closed 语义）、**本地历史**（同一节点口径采集和保存原始报告）、**MCP**（让 AI 助手直接测 VPS）。这三者都指向同一个趋势：VPS 测评正在从"人看贴子"向"数据被程序和 AI 消费"演进，ECS 生态在这个方向上没有任何布局。
 
 ## 5. 用户层面分析
 
@@ -102,7 +101,7 @@ vmbench 手里 ECS 完全没有的三张牌：**可复现证据链**（节点 re
 | VPS 玩家 / 测评贴作者 | 新机到手发 hostloc/NodeSeek 贴 | ECS（垄断地位） | ★★☆☆☆ | 分享链接、中文输出、论坛格式；不解决就不会迁移 |
 | 普通 VPS 买家 | 买前跑一次验证商家宣传 | ECS / YABS | ★★★☆☆ | 要先 `apt install sysbench fio`；英文界面有阅读成本；但"不污染系统 + 报告不自动上传"是真实加分项 |
 | 站长 / 邮局搭建者 | 验证回程线路、25 端口、IP 黑名单 | ecs-ipcheck / 融合怪 | ★★★★☆ | `--preset mail` 精准命中；缺多盘测试（面板机常有多挂载盘） |
-| SRE / 服务商质检 | 批量上架前自检、长期跟踪性能劣化 | 自写脚本 / 无工具 | ★★★★★ | JSON + 退出码 + timeout 语义 + history compare 正是为此设计；这是 ECS 完全服务不了的人群 |
+| SRE / 服务商质检 | 批量上架前自检、长期跟踪性能劣化 | 自写脚本 / 无工具 | ★★★★★ | JSON + 退出码 + timeout 语义 + 本地历史正是为此设计；这是 ECS 完全服务不了的人群 |
 | AI agent / 自动化开发者 | 让 Claude/Cursor 自己测 VPS 并解读 | 无可用工具 | ★★★★★ | MCP 独占场景 |
 | 低端机 / 冷门架构玩家 | NAS、旧安卓盒子、riscv 开发板 | ECS Go（12 架构） | ☆☆☆☆☆ | 无 386/arm/mips/riscv 构建，直接不可用 |
 
@@ -115,7 +114,6 @@ vmbench 手里 ECS 完全没有的三张牌：**可复现证据链**（节点 re
 | 运行中 | 中文菜单/进度 | stderr 实时 section 进度或 TUI（英文） |
 | 看结果 | 终端彩色文本，即看即懂 | Console 表格（英文）/ HTML 本地文件 |
 | 分享 | 自动生成链接，复制即走 | 手动上传文件或截图 |
-| 二次对比 | 人工肉眼对文本 | `history compare --last 3` 自动算 delta（口径不一致会明确拒绝而不是给错结论） |
 
 结论：**前半程（安装/运行）ECS 略胜，后半程（结果消费）vmbench 全面领先，唯独"分享"这个 ECS 飞轮的发动机 vmbench 是缺失的**。
 
@@ -134,4 +132,4 @@ vmbench 手里 ECS 完全没有的三张牌：**可复现证据链**（节点 re
 
 ## 7. 结论
 
-vmbench 与 ECS 的功能重合度已经很高，且在 BGP/RDAP 归属、磁盘细分、测速 provider、报告工程化（JSON/compare/history/MCP）上形成了 ECS 没有的一整层能力；ECS 则在**分享闭环、中文社区渗透、架构覆盖、零摩擦安装**上保持决定性优势，这四项里前三项都不难追赶，唯独社区存量需要时间。短期最值得投入的是 P1 两项：一个"显式授权 + 可脱敏"的分享能力，和中文输出/论坛格式模板——这两件事直接决定 vmbench 能否进入"发测评贴"这个 ECS 统治了四年的用户场景。长期看，vmbench 的差异化叙事应该是"ECS 告诉你怎么样，vmbench 让你可以复测、对比、并交给程序和 AI 处理"，不必在对"一键出贴"的模仿上消耗精力。
+vmbench 与 ECS 的功能重合度已经很高，且在 BGP/RDAP 归属、磁盘细分、测速 provider、报告工程化（JSON/history/MCP）上形成了 ECS 没有的一整层能力；ECS 则在**分享闭环、中文社区渗透、架构覆盖、零摩擦安装**上保持决定性优势，这四项里前三项都不难追赶，唯独社区存量需要时间。短期最值得投入的是 P1 两项：一个"显式授权 + 可脱敏"的分享能力，和中文输出/论坛格式模板——这两件事直接决定 vmbench 能否进入"发测评贴"这个 ECS 统治了四年的用户场景。长期看，vmbench 的差异化叙事应该是"ECS 告诉你怎么样，vmbench 让你可以复测、对比、并交给程序和 AI 处理"，不必在对"一键出贴"的模仿上消耗精力。

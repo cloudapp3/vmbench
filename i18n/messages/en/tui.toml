@@ -630,7 +630,7 @@ other = "auto-update"
 other = "sysbench · openssl · fio · mbw"
 
 [tui.config.sectionDesc.network_info]
-other = "CPU / memory / kernel"
+other = "public IP · ASN · NAT"
 
 [tui.config.sectionDesc.route]
 other = "China return route trace"
@@ -673,3 +673,90 @@ other = "no data"
 
 [tui.checkupResults.moreItems]
 other = "... +{{.Count}} more (see JSON/HTML report)"
+
+[tui.tools.fetching]
+other = "downloading missing tools ({{.Tools}})..."
+
+[tui.tools.fetched]
+other = "downloaded {{.Tools}}"
+
+[tui.tools.fetchFailed]
+other = "tool download failed: {{.Tool}}: {{.Err}} (continuing; affected workloads will error)"
+
+[tui.hint.preset]
+other = "preset"
+
+[tui.hint.chinaISP]
+other = "CN ISP speed"
+
+[tui.hint.exportMarkdown]
+other = "markdown"
+
+[tui.hint.share]
+other = "share"
+
+[tui.config.presetCustom]
+other = "custom"
+
+[tui.config.advPreset]
+other = "Preset"
+
+[tui.config.advSpeed]
+other = "Speed"
+
+[tui.config.advMediaSet]
+other = "Media Set"
+
+[tui.config.speedMode.cfOnly]
+other = "Cloudflare"
+
+[tui.config.speedMode.cfAndChina]
+other = "CF + CN 3-ISP"
+
+[tui.config.speedMode.chinaOnly]
+other = "CN 3-ISP only"
+
+[tui.checkupResults.shareConfirmPrompt]
+other = "Upload redacted report and generate share link? [y] confirm · [n] cancel"
+
+[tui.checkupResults.sharingNow]
+other = "Uploading redacted report..."
+
+[tui.checkupResults.shareReady]
+other = "Share URL: {{.URL}}"
+
+[tui.toast.copiedClipboard]
+other = "copied"
+
+[tui.toast.shared]
+other = "Shared → {{.URL}}"
+
+[tui.toast.shareFailed]
+other = "Share failed: {{.Err}}"
+
+[tui.config.advPingScope]
+other = "Ping Scope"
+
+[tui.config.pingScope.core]
+other = "Core Hubs"
+
+[tui.config.pingScope.all]
+other = "Core + 31-Prov"
+
+[tui.config.pingScope.provinces]
+other = "31-Prov Matrix"
+
+[tui.config.speedMode.cfAndGlobal]
+other = "CF + Global"
+
+[tui.config.speedMode.cfChinaGlobal]
+other = "CF+CN+Global"
+
+[tui.config.speedMode.globalOnly]
+other = "Global Only"
+
+[tui.hint.globalSpeed]
+other = "toggle global 6-hub interconnect speed"
+
+[tui.hint.pingScope]
+other = "cycle Mainland 31-province ping scope"

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cloudapp3/vmbench/bench/netio"
+	"github.com/cloudapp3/vmbench/i18n"
 )
 
 func runSpeedSection(ctx context.Context, opts Options, report *CheckupReport) {
@@ -92,6 +93,8 @@ func buildSpeedGroup(ctx context.Context, provider string, opts Options) SpeedPr
 		return buildChinaISPGroup(ctx, opts)
 	case SpeedProviderSpeedtestISP:
 		return buildSpeedtestISPGroup(ctx)
+	case SpeedProviderGlobal:
+		return buildGlobalSpeedGroup(ctx, opts)
 	default:
 		return SpeedProviderGroup{}
 	}
@@ -490,4 +493,129 @@ func speedNodeEndpoint(node netio.SpeedNode) string {
 
 func mebibytesPerSecondToMegabitsPerSecond(value float64) float64 {
 	return value * 8 * 1.048576
+}
+
+// globalDownloadNodesForOptions resolves overseas download nodes from the selected catalog.
+func globalDownloadNodesForOptions(opts Options) []netio.SpeedNode {
+	if opts.ResolvedCatalog != nil {
+		return netio.SpeedNodesFromManifest(*opts.ResolvedCatalog)
+	}
+	return netio.DefaultNodes()
+}
+
+var (
+	globalNodeProber            = netio.ProbeGlobalNodeWithPreLatency
+	globalHubMirrorsPreflighter = netio.PreflightGlobalHubMirrors
+)
+
+// buildGlobalSpeedGroup concurrently pre-flights TCP handshake RTT across all
+// 18 overseas mirrors first (~0.8s total) to eliminate dead-mirror timeouts,
+// then measures isolated HTTP download bandwidth per hub with plateau early-stop.
+func buildGlobalSpeedGroup(ctx context.Context, opts Options) SpeedProviderGroup {
+	builder := newSpeedProviderGroupBuilder(SpeedProviderGlobal, "Global Interconnect")
+	nodes := globalDownloadNodesForOptions(opts)
+	if len(nodes) == 0 {
+		builder.addError("global", "download", "", fmt.Errorf("no overseas download nodes in the selected node catalog"))
+		return builder.finish()
+	}
+
+	byHub := make(map[string][]netio.SpeedNode, 6)
+	for _, node := range nodes {
+		if hubID, ok := netio.MatchGlobalHub(node); ok {
+			byHub[hubID] = append(byHub[hubID], node)
+		}
+	}
+
+	var preflighted map[string][]netio.GlobalMirrorCandidate
+	if globalHubMirrorsPreflighter != nil {
+		preflighted = globalHubMirrorsPreflighter(ctx, byHub)
+	}
+
+	for _, hub := range netio.GlobalHubs() {
+		rawCandidates := byHub[hub.ID]
+		if len(rawCandidates) == 0 {
+			builder.addError("global-"+hub.ID, "download", "", fmt.Errorf("%s: no mirror in the selected node catalog", hub.LabelEN))
+			continue
+		}
+		candidates := preflighted[hub.ID]
+		if len(candidates) == 0 {
+			candidates = make([]netio.GlobalMirrorCandidate, len(rawCandidates))
+			for idx, n := range rawCandidates {
+				candidates[idx] = netio.GlobalMirrorCandidate{Node: n, Order: idx}
+			}
+		}
+		orderedNodes := make([]netio.SpeedNode, len(candidates))
+		for idx, c := range candidates {
+			orderedNodes[idx] = c.Node
+		}
+
+		hubLabel := i18n.T("report.speed.globalHub." + hub.ID)
+		if hubLabel == "report.speed.globalHub."+hub.ID {
+			hubLabel = hub.LabelEN
+		}
+		emitItem(opts.OnEvent, SectionSpeed, SpeedProviderGlobal+"/"+hub.ID, "running", carrierNodeTrail(orderedNodes))
+		var (
+			probe   *netio.GlobalProbeResult
+			chosen  netio.SpeedNode
+			lastErr error
+			tried   []string
+		)
+		remaining := int64(netio.GlobalHubTrafficBytes)
+		window := netio.GlobalHubDownloadWindow
+		for _, item := range candidates {
+			candidate := item.Node
+			if ctx.Err() != nil {
+				lastErr = ctx.Err()
+				break
+			}
+			if remaining == 0 || window <= 0 {
+				lastErr = fmt.Errorf("hub download budget exhausted")
+				break
+			}
+			if candidate.TrafficBytes <= 0 || candidate.TrafficBytes > remaining {
+				candidate.TrafficBytes = remaining
+			}
+			probe, lastErr = globalNodeProber(ctx, candidate, window, item.LatencyMs)
+			if lastErr == nil && probe != nil {
+				chosen = candidate
+				break
+			}
+			if probe != nil {
+				remaining = max(0, remaining-probe.Bytes)
+				window -= probe.Elapsed
+			}
+			if lastErr != nil {
+				tried = append(tried, candidate.ID+": "+lastErr.Error())
+			}
+		}
+		if probe == nil || lastErr != nil {
+			errMsg := "all mirrors failed"
+			if len(tried) > 0 {
+				errMsg = strings.Join(tried, "; ")
+			} else if lastErr != nil {
+				errMsg = lastErr.Error()
+			}
+			builder.addError("global-"+hub.ID, "download", "", fmt.Errorf("%s: %s", hub.LabelEN, errMsg))
+			emitItem(opts.OnEvent, SectionSpeed, SpeedProviderGlobal+"/"+hub.ID, "error", "all mirrors failed")
+			continue
+		}
+		dlMbps := mebibytesPerSecondToMegabitsPerSecond(probe.ThroughputMiBPerSec())
+		emitItem(opts.OnEvent, SectionSpeed, SpeedProviderGlobal+"/"+hub.ID, "ok",
+			fmt.Sprintf("%s · %.1f ms · DL %.1f Mbps", hubLabel, probe.LatencyMs, dlMbps))
+		builder.addOK(SpeedProviderResult{
+			ID:            "global-" + hub.ID,
+			Provider:      SpeedProviderGlobal,
+			ProviderLabel: "Global Interconnect",
+			Kind:          "download",
+			Status:        "ok",
+			NodeID:        chosen.ID,
+			Node:          chosen.Name,
+			Endpoint:      speedNodeEndpoint(chosen),
+			Region:        hubLabel,
+			DownloadMbps:  dlMbps,
+			LatencyMs:     probe.LatencyMs,
+			ElapsedMs:     durationMillis(probe.Elapsed),
+		}, dlMbps, 0, probe.LatencyMs)
+	}
+	return builder.finish()
 }

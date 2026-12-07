@@ -220,6 +220,7 @@ type benchArgs struct {
 	Only             []string        `json:"only,omitempty"`
 	Skip             []string        `json:"skip,omitempty"`
 	RoutePresets     []string        `json:"route_presets,omitempty"`
+	PingScope        string          `json:"ping_scope,omitempty"`
 	SpeedProviders   []string        `json:"speed_providers,omitempty"`
 	HardwareTools    []string        `json:"hardware_tools,omitempty"`
 	IperfHosts       []string        `json:"iperf_hosts,omitempty"`
@@ -302,6 +303,7 @@ func normalizeBenchArgs(args benchArgs) (benchPlan, []string) {
 	if err := checkup.ValidateOptions(checkup.Options{
 		Filter:         strings.TrimSpace(args.Filter),
 		RoutePresets:   cleanList(args.RoutePresets),
+		PingScope:      strings.TrimSpace(args.PingScope),
 		SpeedProviders: cleanList(args.SpeedProviders),
 		HardwareTools:  cleanList(args.HardwareTools),
 		Sections:       sections,
@@ -334,6 +336,7 @@ func normalizeBenchArgs(args benchArgs) (benchPlan, []string) {
 		Timeout:          timeout,
 		Preset:           preset,
 		RoutePresets:     cleanList(args.RoutePresets),
+		PingScope:        strings.TrimSpace(args.PingScope),
 		SpeedProviders:   cleanList(args.SpeedProviders),
 		HardwareTools:    cleanList(args.HardwareTools),
 		Sections:         sections,
@@ -467,6 +470,7 @@ func capabilitiesPayload() map[string]any {
 		"checkup_sections":     checkup.SectionIDs(),
 		"checkup_presets":      checkup.Presets(),
 		"route_presets":        checkup.RoutePresets(),
+		"ping_scopes":          checkup.PingScopeIDs(),
 		"speed_providers":      checkup.SpeedProviders(),
 		"media_sets":           checkup.MediaSets(),
 		"ip_sources":           checkup.IPSources(),
@@ -516,6 +520,7 @@ func benchInputSchema() map[string]any {
 		"only":               enumArraySchema(checkup.SectionIDs(), "Run only these checkup sections."),
 		"skip":               enumArraySchema(checkup.SectionIDs(), "Skip these checkup sections."),
 		"route_presets":      enumArraySchema(routePresetIDs(), "Route/ping preset IDs."),
+		"ping_scope":         map[string]any{"type": "string", "enum": checkup.PingScopeIDs(), "description": "Ping scope: core (4 hubs + CERNET/CSTNET), provinces (Mainland 31-province 1360B matrix), or all."},
 		"speed_providers":    enumArraySchema(checkup.SpeedProviderIDs(), "Speed providers."),
 		"hardware_tools":     enumArraySchema(catalog.HardwareToolIDs(), "External hardware tools."),
 		"iperf_hosts":        stringArraySchema("iperf3 hosts; adds iperf3 speed provider when speed is enabled."),

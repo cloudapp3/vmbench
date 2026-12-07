@@ -12,7 +12,7 @@ import (
 
 var (
 	cfUploadURL = "https://speed.cloudflare.com/__up"
-	uploadSize  = 50 * 1024 * 1024 // 50 MB
+	uploadSize  = 16 * 1024 * 1024 // 16 MiB
 )
 
 // UploadProbeResult stores one Cloudflare upload test outcome.
@@ -30,7 +30,7 @@ func (r UploadProbeResult) ThroughputMiBPerSec() float64 {
 
 // ProbeUpload measures upload throughput via Cloudflare speed test endpoint.
 func ProbeUpload(ctx context.Context) (*UploadProbeResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
 	if uploadSize <= 0 {

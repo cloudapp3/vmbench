@@ -145,6 +145,45 @@ func TestUploadRawBodyProvidersPostPayload(t *testing.T) {
 	}
 }
 
+func TestDefaultChainFallsBackWhenBenchHubIsMissing(t *testing.T) {
+	srv, client := newTLSServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/hub":
+			http.NotFound(w, r)
+		case "/dpaste":
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		case "/0x0":
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+		case "/paste_rs":
+			_, _ = io.WriteString(w, "https://example.com/report")
+		default:
+			t.Errorf("unexpected upload path %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	link, attempts, err := Upload(context.Background(), []byte("synthetic report"), UploadOptions{
+		Client: client,
+		Endpoints: map[string]string{
+			ProviderBenchHub: srv.URL + "/hub",
+			ProviderDpaste:   srv.URL + "/dpaste",
+			ProviderZerox0:   srv.URL + "/0x0",
+			ProviderPasteRS:  srv.URL + "/paste_rs",
+		},
+	})
+	if err != nil || link != "https://example.com/report" {
+		t.Fatalf("Upload returned %q, %v (attempts: %+v)", link, err, attempts)
+	}
+	want := []string{ProviderBenchHub, ProviderDpaste, ProviderZerox0}
+	if len(attempts) != len(want) {
+		t.Fatalf("attempts = %+v, want first three providers to fail", attempts)
+	}
+	for i, provider := range want {
+		if attempts[i].Provider != provider {
+			t.Fatalf("attempt %d used %q, want %q", i, attempts[i].Provider, provider)
+		}
+	}
+}
+
 func TestUploadFallsBackOn5xx(t *testing.T) {
 	var secondHits atomic.Int32
 	broken, client := newTLSServer(t, func(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,7 @@
 package checkup
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/cloudapp3/vmbench/catalog"
@@ -128,6 +129,15 @@ func TestStandardizeSpeedProviders(t *testing.T) {
 	}
 }
 
+func TestBatch4PresetDefaultsWithExplicitRouteSelection(t *testing.T) {
+	for _, preset := range []string{"full", "proxy"} {
+		opts := PrepareOptions(Options{Preset: preset, RoutePresets: []string{"gz"}})
+		if opts.PingScope != PingScopeAll || strings.Join(opts.SpeedProviders, ",") != "cloudflare,global" {
+			t.Fatalf("%s: unexpected ping and speed defaults: %q, %v", preset, opts.PingScope, opts.SpeedProviders)
+		}
+	}
+}
+
 func TestPrepareOptionsDefaultSpeedProviders(t *testing.T) {
 	opts := PrepareOptions(Options{
 		Sections: SectionSelector{Speed: true},
@@ -139,7 +149,7 @@ func TestPrepareOptionsDefaultSpeedProviders(t *testing.T) {
 }
 
 func TestSpeedProviderCatalogKeepsAllProviders(t *testing.T) {
-	want := []string{SpeedProviderCloudflare, SpeedProviderSpeedtestNet, SpeedProviderSpeedtestCN, SpeedProviderIperf3, SpeedProviderChinaISP, SpeedProviderSpeedtestISP}
+	want := []string{SpeedProviderCloudflare, SpeedProviderSpeedtestNet, SpeedProviderSpeedtestCN, SpeedProviderIperf3, SpeedProviderChinaISP, SpeedProviderSpeedtestISP, SpeedProviderGlobal}
 	got := SpeedProviderIDs()
 	if len(got) != len(want) {
 		t.Fatalf("SpeedProviderIDs() = %v, want %v", got, want)

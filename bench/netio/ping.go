@@ -19,7 +19,14 @@ import (
 const (
 	pingProbes  = 10
 	pingPort    = 80
-	pingTimeout = 5 * time.Second
+	pingTimeout = 1500 * time.Millisecond
+
+	// pingDeadTargetFastFailAttempts bounds how many consecutive silent TCP SYN
+	// attempts (neither SYN-ACK nor RST) we tolerate before declaring the TCP
+	// port unresponsive and handing over to fast ICMP echo fallback. Two tries
+	// (3.0s max instead of 10 x 5s = 50s) ride through a single lost SYN while
+	// eliminating 47s of dead-port stalls on ICMP-only carrier gateways.
+	pingDeadTargetFastFailAttempts = 2
 
 	// Connection-state values distinguish an accepted TCP connection from a
 	// refused connection that still proves the target responded with a RST.
@@ -73,6 +80,7 @@ type nodePingResult struct {
 	region          string
 	host            string
 	rtts            []time.Duration
+	sent            int
 	loss            float64
 	connectionState string
 	message         string
@@ -82,6 +90,7 @@ type nodePingResult struct {
 type pingDialFunc func(context.Context, string, string) (net.Conn, error)
 
 type tcpPingEvidence struct {
+	sent         int
 	rtts         []time.Duration
 	rstResponses int
 	lastErr      error
@@ -118,7 +127,7 @@ func probePingNodes(ctx context.Context, nodes []SpeedNode, probe func(context.C
 			Port:            pingPort,
 			ConnectionState: r.connectionState,
 			PacketLoss:      r.loss,
-			Sent:            pingProbes,
+			Sent:            r.sent,
 			Received:        len(r.rtts),
 		}
 		if len(r.rtts) == 0 {
@@ -197,7 +206,6 @@ type pingWorkload struct {
 // NewPingWorkload creates a network ping benchmark.
 func NewPingWorkload() bench.Workload {
 	return &pingWorkload{targets: DefaultPingTargets("v4"), targetsSet: true}
-
 }
 
 // NewPingWorkloadWithManifest creates a ping workload pinned to a selected
@@ -286,13 +294,13 @@ func pingNode(ctx context.Context, node SpeedNode) nodePingResult {
 	}
 
 	evidence := probeTCP(ctx, "tcp", net.JoinHostPort(host, fmt.Sprintf("%d", pingPort)), defaultPingDial)
-	loss := float64(pingProbes-len(evidence.rtts)) / float64(pingProbes) * 100
 	return nodePingResult{
 		name:            node.Name,
 		region:          node.Region,
 		host:            host,
 		rtts:            evidence.rtts,
-		loss:            loss,
+		sent:            evidence.sent,
+		loss:            evidence.lossPercent(),
 		connectionState: evidence.connectionState(),
 		message:         evidence.responseMessage(),
 		err:             evidence.lastErr,
@@ -330,7 +338,6 @@ func pingTargetWithProbes(ctx context.Context, target PingTarget, dial pingDialF
 		ProbeTool:     "go-net-dialer",
 		Target:        target.Endpoint,
 		Port:          port,
-		Sent:          pingProbes,
 	}
 
 	network := "tcp"
@@ -343,16 +350,18 @@ func pingTargetWithProbes(ctx context.Context, target PingTarget, dial pingDialF
 
 	evidence := probeTCP(ctx, network, net.JoinHostPort(target.Endpoint, fmt.Sprintf("%d", port)), dial)
 	result.ConnectionState = evidence.connectionState()
+	result.Sent = evidence.sent
 	result.Received = len(evidence.rtts)
-	result.PacketLoss = float64(pingProbes-len(evidence.rtts)) / float64(pingProbes) * 100
+	result.PacketLoss = evidence.lossPercent()
 	if len(evidence.rtts) == 0 {
-		// A target that stayed silent to every TCP probe may still answer
+		// A target that stayed silent to initial TCP probes may still answer
 		// ICMP echo (traceroute endpoints, router interfaces): retry with
-		// system ping before declaring the target dead.
+		// fast system ping before declaring the target dead.
 		if echo := icmpEchoFallback(ctx, target, icmpProbe); len(echo.rtts) > 0 {
 			result.ConnectionState = ""
+			result.Sent = icmpEchoCount
 			result.Received = len(echo.rtts)
-			result.PacketLoss = float64(pingProbes-len(echo.rtts)) / float64(pingProbes) * 100
+			result.PacketLoss = float64(result.Sent-len(echo.rtts)) / float64(result.Sent) * 100
 			result.Status = "ok"
 			result.ProbeProtocol = "icmp-echo"
 			result.ProbeTool = firstNonEmpty(strings.TrimSpace(echo.tool), "system-ping")
@@ -384,8 +393,13 @@ func defaultPingDial(ctx context.Context, network, address string) (net.Conn, er
 func probeTCP(ctx context.Context, network, address string, dial pingDialFunc) tcpPingEvidence {
 	evidence := tcpPingEvidence{rtts: make([]time.Duration, 0, pingProbes)}
 	for i := 0; i < pingProbes; i++ {
+		if err := ctx.Err(); err != nil {
+			evidence.lastErr = err
+			break
+		}
 		probeCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 		start := time.Now()
+		evidence.sent++
 		conn, err := dial(probeCtx, network, address)
 		elapsed := time.Since(start)
 		cancel()
@@ -395,6 +409,12 @@ func probeTCP(ctx context.Context, network, address string, dial pingDialFunc) t
 				evidence.rstResponses++
 				evidence.lastRSTErr = err
 				evidence.rtts = append(evidence.rtts, elapsed)
+				continue
+			}
+			// Fast-fail if consecutive initial TCP SYNs produced neither
+			// SYN-ACK nor RST (filtered port or unreachable route).
+			if len(evidence.rtts) == 0 && i+1 >= pingDeadTargetFastFailAttempts {
+				break
 			}
 			continue
 		}
@@ -404,6 +424,13 @@ func probeTCP(ctx context.Context, network, address string, dial pingDialFunc) t
 		evidence.rtts = append(evidence.rtts, elapsed)
 	}
 	return evidence
+}
+
+func (e tcpPingEvidence) lossPercent() float64 {
+	if e.sent == 0 {
+		return 0
+	}
+	return float64(e.sent-len(e.rtts)) / float64(e.sent) * 100
 }
 
 func (e tcpPingEvidence) connectionState() string {

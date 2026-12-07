@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/cloudapp3/vmbench/internal/netx"
 )
 
 const (
@@ -76,6 +78,7 @@ type NetworkIdentityResult struct {
 	NAT                  []NATHeuristic                  `json:"nat,omitempty"`
 	STUNNAT              *NATProbeEvidence               `json:"stun_nat,omitempty"`
 	IPBGP                *IPBGPEvidence                  `json:"ip_bgp,omitempty"`
+	OriginVerdict        *IPOriginVerdict                `json:"origin_verdict,omitempty"`
 	CIDRNeighbors        *CIDRNeighborsEvidence          `json:"cidr_neighbors,omitempty"`
 	IPv6Subnet           *IPv6SubnetInfo                 `json:"ipv6_subnet,omitempty"`
 	Providers            []NetworkIdentityProviderResult `json:"providers"`
@@ -220,6 +223,17 @@ func probeNetworkIdentity(ctx context.Context, ipVersion string, deps networkIde
 		if identity := primaryPublicIdentity(result); identity != nil {
 			result.IPBGP = deps.ipBGP(ctx, identity.IP)
 		}
+	}
+	if identity := primaryPublicIdentity(result); identity != nil {
+		regCountry, rirName, orgName := "", "", firstNonEmpty(identity.Org, identity.ISP)
+		if result.IPBGP != nil {
+			regCountry = result.IPBGP.Country
+			rirName = result.IPBGP.RIR
+			if result.IPBGP.NetworkName != "" {
+				orgName = result.IPBGP.NetworkName + " " + orgName
+			}
+		}
+		result.OriginVerdict = EvaluateIPOrigin(identity.CountryCode, regCountry, rirName, identity.ASN, orgName, false)
 	}
 
 	// Active-neighbor estimates for the local /24 and announced CIDR, plus
@@ -374,7 +388,7 @@ func queryPublicIP(ctx context.Context, family string) (string, error) {
 	if family == "v6" {
 		endpoint = "https://api6.ipify.org"
 	}
-	return queryPublicIPFromURL(ctx, http.DefaultClient, endpoint, family)
+	return queryPublicIPFromURL(ctx, netx.NewHTTPClient(8*time.Second), endpoint, family)
 }
 
 func queryPublicIPFromURL(ctx context.Context, client *http.Client, endpoint, family string) (string, error) {
@@ -420,7 +434,7 @@ type ipWhoIsResponse struct {
 
 func queryPublicIPMetadata(ctx context.Context, ip string) (publicIPMetadata, error) {
 	endpoint := "https://ipwho.is/" + url.PathEscape(ip)
-	return queryPublicIPMetadataFromURL(ctx, http.DefaultClient, endpoint, ip)
+	return queryPublicIPMetadataFromURL(ctx, netx.NewHTTPClient(8*time.Second), endpoint, ip)
 }
 
 func queryPublicIPMetadataFromURL(ctx context.Context, client *http.Client, endpoint, expectedIP string) (publicIPMetadata, error) {

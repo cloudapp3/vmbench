@@ -11,7 +11,7 @@ import (
 
 const (
 	mailPortTarget  = "portquiz.net"
-	mailPortTimeout = 5 * time.Second
+	mailPortTimeout = 1800 * time.Millisecond
 
 	MailPortStatusOpen    = "open"
 	MailPortStatusRefused = "refused"
@@ -123,6 +123,6 @@ func mailPortTitle(port int) string {
 	case 995:
 		return "POP3S 995"
 	default:
-		return fmt.Sprintf("Port %d", port)
+		return fmt.Sprintf("TCP %d", port)
 	}
 }

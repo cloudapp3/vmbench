@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cloudapp3/vmbench/bench"
+	"github.com/cloudapp3/vmbench/internal/netx"
 )
 
 // IPBasicInfo stores coarse public IP metadata.
@@ -32,13 +33,14 @@ type IPBasicInfo struct {
 
 // IPRiskSummary stores risk heuristics and DNSBL findings.
 type IPRiskSummary struct {
-	RiskLevel        string   `json:"risk_level,omitempty"`
-	Summary          string   `json:"summary,omitempty"`
-	DNSBLSupported   bool     `json:"dnsbl_supported"`
-	DNSBLTool        string   `json:"dnsbl_tool,omitempty"`
-	DNSBLMessage     string   `json:"dnsbl_message,omitempty"`
-	DNSBLListedCount int      `json:"dnsbl_listed_count,omitempty"`
-	DNSBLListed      []string `json:"dnsbl_listed,omitempty"`
+	RiskLevel           string   `json:"risk_level,omitempty"`
+	Summary             string   `json:"summary,omitempty"`
+	DNSBLSupported      bool     `json:"dnsbl_supported"`
+	DNSBLTool           string   `json:"dnsbl_tool,omitempty"`
+	DNSBLMessage        string   `json:"dnsbl_message,omitempty"`
+	DNSBLListedCount    int      `json:"dnsbl_listed_count,omitempty"`
+	DNSBLListed         []string `json:"dnsbl_listed,omitempty"`
+	ExtendedDNSBLListed []string `json:"extended_dnsbl_listed,omitempty"`
 }
 
 // PortProbe stores one outbound email port probe.
@@ -62,14 +64,18 @@ type IPScore struct {
 
 // IPQualityResult stores structured IP quality assessment output.
 type IPQualityResult struct {
-	BasicInfo     *IPBasicInfo         `json:"basic_info,omitempty"`
-	IPAPIIS       *IPAPIISInfo         `json:"ipapi_is,omitempty"`
-	SecurityCheck *SecurityCheckResult `json:"securitycheck,omitempty"`
-	Sources       []IPSourceStatus     `json:"sources,omitempty"`
-	RiskSummary   *IPRiskSummary       `json:"risk_summary,omitempty"`
-	Port25        *PortProbe           `json:"port_25,omitempty"`
-	MailPorts     []PortProbe          `json:"mail_ports,omitempty"`
-	Score         *IPScore             `json:"score,omitempty"`
+	BasicInfo     *IPBasicInfo           `json:"basic_info,omitempty"`
+	OriginVerdict *IPOriginVerdict       `json:"origin_verdict,omitempty"`
+	Usage         *IPUsageClassification `json:"usage,omitempty"`
+	Databases     []IPDatabaseAssessment `json:"databases,omitempty"`
+	RiskFactors   *IPRiskFactors         `json:"risk_factors,omitempty"`
+	IPAPIIS       *IPAPIISInfo           `json:"ipapi_is,omitempty"`
+	SecurityCheck *SecurityCheckResult   `json:"securitycheck,omitempty"`
+	Sources       []IPSourceStatus       `json:"sources,omitempty"`
+	RiskSummary   *IPRiskSummary         `json:"risk_summary,omitempty"`
+	Port25        *PortProbe             `json:"port_25,omitempty"`
+	MailPorts     []PortProbe            `json:"mail_ports,omitempty"`
+	Score         *IPScore               `json:"score,omitempty"`
 }
 
 // IPSourceStatus records the state of one evidence source.
@@ -91,6 +97,7 @@ type ipQualityDependencies struct {
 	checkDNSBL       func(context.Context, string) dnsblCheckResult
 	mailPorts        func(context.Context, []int) []PortProbe
 	queryIPAPIIS     func(context.Context, string) *IPAPIISInfo
+	queryMultiDB     func(context.Context, string, int64, *IPBasicInfo, riskFlags, *IPAPIISInfo, []string) *IPMultiDBEvidence
 	runSecurityCheck func(context.Context) *SecurityCheckResult
 }
 
@@ -100,6 +107,9 @@ type IPQualityOptions struct {
 	// builtin = ip-api.com + ipapi.is ownership cross-check + DNSBL + ports.
 	// securitycheck = additionally runs the opt-in external binary.
 	Sources []string
+	// PreprobedMailPorts optionally supplies mail-port probe results already
+	// collected in the same checkup run so portquiz.net:25 is not queried twice.
+	PreprobedMailPorts []PortProbe
 }
 
 // HasSource reports whether a source is enabled.
@@ -145,6 +155,7 @@ func ProbeIPQualityWithOptions(ctx context.Context, opts IPQualityOptions) (*IPQ
 		checkDNSBL:       checkDNSBL,
 		mailPorts:        ProbeMailPorts,
 		queryIPAPIIS:     queryIPAPIIS,
+		queryMultiDB:     queryBuiltinMultiDB,
 		runSecurityCheck: runSecurityCheck,
 	}, opts)
 }
@@ -175,7 +186,65 @@ func probeIPQuality(ctx context.Context, deps ipQualityDependencies, opts IPQual
 		info.IP = parsed.String()
 	}
 
-	dnsbl := deps.checkDNSBL(ctx, publicIP)
+	// Run DNSBL, ipapi.is, multi-DB HTTP queries, port-25 check, and optional
+	// securityCheck concurrently instead of chaining 5 network waits in series.
+	var (
+		dnsbl         dnsblCheckResult
+		ipapiis       *IPAPIISInfo
+		multi         *IPMultiDBEvidence
+		securityCheck *SecurityCheckResult
+		mailPorts     []PortProbe
+		outerWG       sync.WaitGroup
+	)
+
+	outerWG.Add(1)
+	go func() {
+		defer outerWG.Done()
+		var subWG sync.WaitGroup
+		subWG.Add(1)
+		go func() {
+			defer subWG.Done()
+			dnsbl = deps.checkDNSBL(ctx, publicIP)
+		}()
+		if deps.queryIPAPIIS != nil {
+			subWG.Add(1)
+			go func() {
+				defer subWG.Done()
+				ipapiis = deps.queryIPAPIIS(ctx, publicIP)
+			}()
+		}
+		subWG.Wait()
+		if dnsbl.Checked == len(dnsblZones) && deps.queryMultiDB != nil {
+			multi = deps.queryMultiDB(ctx, publicIP, info.ASN, info, flags, ipapiis, dnsbl.Listed)
+		}
+	}()
+
+	if opts.HasSource(IPSourceSecurityCheck) && deps.runSecurityCheck != nil {
+		outerWG.Add(1)
+		go func() {
+			defer outerWG.Done()
+			securityCheck = deps.runSecurityCheck(ctx)
+		}()
+	}
+
+	outerWG.Add(1)
+	go func() {
+		defer outerWG.Done()
+		if len(opts.PreprobedMailPorts) > 0 {
+			for _, p := range opts.PreprobedMailPorts {
+				if p.Port == 25 {
+					mailPorts = []PortProbe{p}
+					return
+				}
+			}
+		}
+		if deps.mailPorts != nil {
+			mailPorts = deps.mailPorts(ctx, []int{25})
+		}
+	}()
+
+	outerWG.Wait()
+
 	dnsblMessage := ""
 	if len(dnsbl.Errors) > 0 {
 		dnsblMessage = strings.Join(dnsbl.Errors, "; ")
@@ -213,8 +282,10 @@ func probeIPQuality(ctx context.Context, deps ipQualityDependencies, opts IPQual
 	// 0-100 score; availability and findings are recorded as structured status.
 	result.Sources = append(result.Sources, IPSourceStatus{Source: IPSourceBuiltin, Status: "ok"})
 	var ownershipNote string
-	if deps.queryIPAPIIS != nil {
-		ipapiis := deps.queryIPAPIIS(ctx, publicIP)
+	regCountry := ""
+	rirHint := ""
+	anycastFlag := false
+	if ipapiis != nil {
 		result.IPAPIIS = ipapiis
 		status := "ok"
 		message := ""
@@ -223,11 +294,35 @@ func probeIPQuality(ctx context.Context, deps ipQualityDependencies, opts IPQual
 			message = ipapiis.Message
 		} else {
 			ownershipNote = ipapiis.CrossCheck(info)
+			regCountry = firstNonEmpty(ipapiis.ASNCountry, ipapiis.CompanyCountry)
+			rirHint = ipapiis.RIR
+			anycastFlag = ipapiis.IsAnycast
 		}
 		result.Sources = append(result.Sources, IPSourceStatus{Source: "ipapi.is", Status: status, Message: message})
 	}
-	if opts.HasSource(IPSourceSecurityCheck) && deps.runSecurityCheck != nil {
-		securityCheck := deps.runSecurityCheck(ctx)
+	if multi != nil {
+		result.Usage = multi.Usage
+		result.Databases = multi.Databases
+		result.RiskFactors = multi.RiskFactors
+		if regCountry == "" && multi.RIRCountry != "" {
+			regCountry = multi.RIRCountry
+		}
+		if multi.IsAnycast {
+			anycastFlag = true
+		}
+		for _, db := range multi.Databases {
+			if db.Database == "ip-api" {
+				continue
+			}
+			result.Sources = append(result.Sources, IPSourceStatus{
+				Source:  strings.ToLower(strings.ReplaceAll(db.Database, " ", "_")),
+				Status:  db.Status,
+				Message: db.Message,
+			})
+		}
+	}
+	result.OriginVerdict = EvaluateIPOrigin(info.CountryCode, regCountry, rirHint, info.ASN, firstNonEmpty(info.Org, info.ISP), anycastFlag)
+	if securityCheck != nil {
 		result.SecurityCheck = securityCheck
 		result.Sources = append(result.Sources, IPSourceStatus{
 			Source:  IPSourceSecurityCheck,
@@ -236,7 +331,6 @@ func probeIPQuality(ctx context.Context, deps ipQualityDependencies, opts IPQual
 		})
 	}
 
-	mailPorts := deps.mailPorts(ctx, []int{25})
 	var port25 *PortProbe
 	found25Open := false
 	port25Status := "unknown"
@@ -396,11 +490,24 @@ type riskFlags struct {
 var asnRe = regexp.MustCompile(`AS(\d+)`)
 
 func queryIPAPIInfo(ctx context.Context) (*IPBasicInfo, riskFlags, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	info, flags, err := queryIPAPIPrimary(ctx)
+	if err == nil && info != nil {
+		return info, flags, nil
+	}
+	// HTTPS fallback via ipwho.is when plaintext ip-api.com is blocked or rate-limited (429).
+	fbInfo, fbFlags, fbErr := queryIPWhoisFallback(ctx)
+	if fbErr == nil && fbInfo != nil {
+		return fbInfo, fbFlags, nil
+	}
+	return nil, riskFlags{}, err
+}
+
+func queryIPAPIPrimary(ctx context.Context) (*IPBasicInfo, riskFlags, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 	defer cancel()
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://ip-api.com/json/?fields=status,query,country,countryCode,isp,org,as,hosting,proxy", nil)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netx.NewHTTPClient(3500 * time.Millisecond).Do(req)
 	if err != nil {
 		return nil, riskFlags{}, err
 	}
@@ -438,15 +545,69 @@ func queryIPAPIInfo(ctx context.Context) (*IPBasicInfo, riskFlags, error) {
 	return info, riskFlags{proxy: data.Proxy, hosting: data.Hosting}, nil
 }
 
+func queryIPWhoisFallback(ctx context.Context) (*IPBasicInfo, riskFlags, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://ipwho.is/", nil)
+	if err != nil {
+		return nil, riskFlags{}, err
+	}
+	resp, err := netx.NewHTTPClient(5 * time.Second).Do(req)
+	if err != nil {
+		return nil, riskFlags{}, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if err != nil {
+		return nil, riskFlags{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, riskFlags{}, fmt.Errorf("ipwho.is HTTP %d", resp.StatusCode)
+	}
+	var data struct {
+		Success     bool   `json:"success"`
+		IP          string `json:"ip"`
+		Country     string `json:"country"`
+		CountryCode string `json:"country_code"`
+		Connection  struct {
+			ASN int64  `json:"asn"`
+			Org string `json:"org"`
+			ISP string `json:"isp"`
+		} `json:"connection"`
+		Security struct {
+			Proxy   bool `json:"proxy"`
+			Hosting bool `json:"hosting"`
+		} `json:"security"`
+	}
+	if err := json.Unmarshal(body, &data); err != nil {
+		return nil, riskFlags{}, err
+	}
+	if !data.Success || strings.TrimSpace(data.IP) == "" {
+		return nil, riskFlags{}, errors.New("ipwho.is unsuccessful response")
+	}
+	info := &IPBasicInfo{
+		Source:      "ipwho.is",
+		IP:          data.IP,
+		Country:     data.Country,
+		CountryCode: data.CountryCode,
+		ASN:         data.Connection.ASN,
+		Org:         data.Connection.Org,
+		ISP:         data.Connection.ISP,
+		Hosting:     data.Security.Hosting,
+		Proxy:       data.Security.Proxy,
+	}
+	return info, riskFlags{proxy: data.Security.Proxy, hosting: data.Security.Hosting}, nil
+}
+
 func getPublicIP(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api64.ipify.org", nil)
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netx.NewHTTPClient(5 * time.Second).Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -470,8 +631,18 @@ func getPublicIP(ctx context.Context) (string, error) {
 var dnsblZones = []string{"zen.spamhaus.org", "bl.spamcop.net", "dnsbl.sorbs.net"}
 
 func checkDNSBL(ctx context.Context, ip string) dnsblCheckResult {
-	resolver := net.DefaultResolver
-	return checkDNSBLWithLookup(ctx, ip, resolver.LookupHost)
+	lookupHost := func(ctx context.Context, host string) ([]string, error) {
+		addrs, err := netx.DefaultResolver().LookupIPAddr(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]string, 0, len(addrs))
+		for _, a := range addrs {
+			out = append(out, a.IP.String())
+		}
+		return out, nil
+	}
+	return checkDNSBLWithLookup(ctx, ip, lookupHost)
 }
 
 func checkDNSBLWithLookup(ctx context.Context, ip string, lookup func(context.Context, string) ([]string, error)) dnsblCheckResult {
@@ -493,7 +664,7 @@ func checkDNSBLWithLookup(ctx context.Context, ip string, lookup func(context.Co
 		wg.Add(1)
 		go func(idx int, zone string) {
 			defer wg.Done()
-			lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			lookupCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 			addresses, err := lookup(lookupCtx, reversed+"."+zone)
 			cancel()
 			results[idx] = zoneResult{zone: zone, err: err}

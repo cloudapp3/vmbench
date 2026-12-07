@@ -58,8 +58,10 @@ type RouteSection struct {
 
 type PingSection struct {
 	SectionState
-	IPVersion string       `json:"ip_version,omitempty"`
-	Results   []PingResult `json:"results,omitempty"`
+	IPVersion      string                    `json:"ip_version,omitempty"`
+	PingScope      string                    `json:"ping_scope,omitempty"`
+	Results        []PingResult              `json:"results,omitempty"`
+	ProvinceMatrix *netio.ProvincePingMatrix `json:"province_matrix,omitempty"`
 }
 
 type SpeedSummary struct {

@@ -18,7 +18,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/cloudapp3/vmbench/internal/netx"
 )
+
+// DefaultDownloadMirrorPrefixes are tried in order when Options.APIBase is
+// unset and direct GitHub asset downloads fail.
+var DefaultDownloadMirrorPrefixes = []string{"", "https://gh-proxy.com/", "https://cdn.spiritlhl.net/"}
 
 const (
 	// DefaultAPIBase is the GitHub API base of the vmbench repository.
@@ -208,7 +214,7 @@ func releaseChecksum(ctx context.Context, options Options, release Release, asse
 	if checksumAsset == nil {
 		return "", fmt.Errorf("release %s has no checksums.txt asset", release.Tag)
 	}
-	data, err := fetch(ctx, options, checksumAsset.URL, maxChecksumsBytes)
+	data, err := fetchWithMirrors(ctx, options, checksumAsset.URL, maxChecksumsBytes)
 	if err != nil {
 		return "", fmt.Errorf("download checksums.txt: %w", err)
 	}
@@ -227,7 +233,50 @@ func releaseChecksum(ctx context.Context, options Options, release Release, asse
 
 // downloadArchive streams the asset into a temp file while hashing it. The
 // temp file is removed by the caller.
+func candidateAssetURLs(options Options, rawURL string) []string {
+	if strings.TrimSpace(options.APIBase) != "" || !strings.HasPrefix(rawURL, "https://github.com/") {
+		return []string{rawURL}
+	}
+	out := make([]string, 0, len(DefaultDownloadMirrorPrefixes))
+	for _, pfx := range DefaultDownloadMirrorPrefixes {
+		out = append(out, pfx+rawURL)
+	}
+	return out
+}
+
+func fetchWithMirrors(ctx context.Context, options Options, rawURL string, limit int64) ([]byte, error) {
+	var lastErr error
+	for _, u := range candidateAssetURLs(options, rawURL) {
+		data, err := fetch(ctx, options, u, limit)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, lastErr
+}
+
 func downloadArchive(ctx context.Context, options Options, asset Asset, wantSum string, maxBytes int64) (string, int64, error) {
+	var lastErr error
+	for _, u := range candidateAssetURLs(options, asset.URL) {
+		a := asset
+		a.URL = u
+		p, n, err := downloadArchiveOnce(ctx, options, a, wantSum, maxBytes)
+		if err == nil {
+			return p, n, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return "", 0, lastErr
+}
+
+func downloadArchiveOnce(ctx context.Context, options Options, asset Asset, wantSum string, maxBytes int64) (string, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.URL, nil)
 	if err != nil {
 		return "", 0, err
@@ -315,7 +364,7 @@ func applyHeaders(req *http.Request, options Options) {
 
 func (o Options) client() *http.Client {
 	if o.Client == nil {
-		return http.DefaultClient
+		return netx.NewHTTPClient(0)
 	}
 	return o.Client
 }

@@ -1,5 +1,11 @@
 # Spec display names and descriptions (checkup presets, speed providers, route presets, IP sources, hardware tools). Struct fields stay English; these are display-time translations.
 
+[checkup.preset.full.name]
+other = "Full Checkup"
+
+[checkup.preset.full.description]
+other = "Everything the TUI default checklist runs: all nine sections."
+
 [checkup.preset.quick.name]
 other = "Quick VPS"
 
@@ -170,3 +176,6 @@ other = "WinSAT"
 
 [catalog.tool.winsat.description]
 other = "Optional Windows System Assessment Tool CPU/memory/disk probes."
+
+[catalog.tool.builtin.desc]
+other = "Pure-Go CPU prime, memory bandwidth/latency, and disk I/O fallback."

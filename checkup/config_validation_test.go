@@ -33,7 +33,7 @@ func TestNormalizeOptionsUsesCanonicalCheckupDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if norm.Iterations != 3 || norm.Timeout != 5*time.Minute || norm.IPVersion != "v4" || !norm.Sections.AnyEnabled() {
+	if norm.Iterations != 1 || norm.Timeout != 5*time.Minute || norm.IPVersion != "v4" || !norm.Sections.AnyEnabled() {
 		t.Fatalf("NormalizeOptions() = %+v", norm)
 	}
 }

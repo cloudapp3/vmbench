@@ -101,12 +101,34 @@ func TestICMPCommandSpecForLinuxFamilies(t *testing.T) {
 		t.Skipf("command flags are platform-specific; skipping on %s", runtime.GOOS)
 	}
 	v4 := icmpCommandSpecFor("192.0.2.1")
-	if !reflect.DeepEqual(v4, icmpCommandSpec{name: "ping", args: []string{"-c", "10", "-w", "13", "192.0.2.1"}}) {
+	if !reflect.DeepEqual(v4, icmpCommandSpec{name: "ping", args: []string{"-c", "10", "-i", "0.2", "-w", "4", "192.0.2.1"}}) {
 		t.Fatalf("v4 spec = %+v", v4)
 	}
 	v6 := icmpCommandSpecFor("2001:db8::1")
-	if !reflect.DeepEqual(v6, icmpCommandSpec{name: "ping", args: []string{"-c", "10", "-w", "13", "-6", "2001:db8::1"}}) {
+	if !reflect.DeepEqual(v6, icmpCommandSpec{name: "ping", args: []string{"-c", "10", "-i", "0.2", "-w", "4", "-6", "2001:db8::1"}}) {
 		t.Fatalf("v6 spec = %+v", v6)
+	}
+}
+
+func TestSystemICMPEchoWithRetriesWithoutIntervalOnBusyBox(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix interval flag fallback test")
+	}
+	calls := 0
+	evidence := systemICMPEchoWith(context.Background(), "14.22.48.18", "v4",
+		func(string) (string, error) { return "/bin/ping", nil },
+		func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			calls++
+			for _, a := range args {
+				if a == "-i" {
+					return []byte("ping: unrecognized option: i\nUsage: ping [OPTIONS] HOST\n"), errors.New("exit status 1")
+				}
+			}
+			return []byte("64 bytes from 14.22.48.18: seq=0 ttl=52 time=11.5 ms\n"), nil
+		},
+	)
+	if calls != 2 || evidence.err != nil || len(evidence.rtts) != 1 {
+		t.Fatalf("calls=%d evidence=%+v, want 2 calls and 1 parsed reply via BusyBox fallback", calls, evidence)
 	}
 }
 
@@ -151,12 +173,14 @@ func TestSystemICMPEchoWithKeepsCommandError(t *testing.T) {
 }
 
 func TestPingTargetFallsBackToICMPWhenTCPSilent(t *testing.T) {
+	dialCalls := 0
 	result := pingTargetWithProbes(context.Background(), PingTarget{
 		ID:       "tcp-silent",
 		Name:     "TCP Silent",
 		Endpoint: "192.0.2.1",
 		Port:     80,
 	}, func(context.Context, string, string) (net.Conn, error) {
+		dialCalls++
 		return nil, context.DeadlineExceeded
 	}, func(context.Context, string, string) icmpEchoEvidence {
 		return icmpEchoEvidence{
@@ -165,6 +189,9 @@ func TestPingTargetFallsBackToICMPWhenTCPSilent(t *testing.T) {
 		}
 	})
 
+	if dialCalls != pingDeadTargetFastFailAttempts {
+		t.Fatalf("dialCalls = %d, want fast-fail after %d silent SYNs", dialCalls, pingDeadTargetFastFailAttempts)
+	}
 	if result.Status != "ok" {
 		t.Fatalf("Status = %q, want ok via icmp fallback", result.Status)
 	}
@@ -230,8 +257,8 @@ func TestPingTargetKeepsTCPErrorWhenICMPFallbackFails(t *testing.T) {
 	if result.ProbeProtocol != "tcp-connect" {
 		t.Fatalf("ProbeProtocol = %q, want tcp-connect", result.ProbeProtocol)
 	}
-	if result.Received != 0 || result.PacketLoss != 100 {
-		t.Fatalf("probe counts = received %d loss %.1f, want 0/100", result.Received, result.PacketLoss)
+	if result.Sent != pingDeadTargetFastFailAttempts || result.Received != 0 || result.PacketLoss != 100 {
+		t.Fatalf("probe counts = sent %d received %d loss %.1f, want %d/0/100", result.Sent, result.Received, result.PacketLoss, pingDeadTargetFastFailAttempts)
 	}
 	if !strings.Contains(result.Message, "dial tcp 192.0.2.1:80") {
 		t.Fatalf("Message = %q, want original TCP dial error", result.Message)

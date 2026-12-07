@@ -437,6 +437,40 @@ func extractPing(out map[string]measurement, section map[string]any, revision st
 			}, item[metric.field])
 		}
 	}
+	if matrix, ok := asMap(section["province_matrix"]); ok {
+		matRev := firstString(matrix, "revision")
+		matFam := strings.ToLower(firstString(matrix, "ip_family"))
+		rows, _ := matrix["rows"].([]any)
+		for _, rawRow := range rows {
+			rowMap, ok := asMap(rawRow)
+			if !ok {
+				continue
+			}
+			code := strings.ToLower(firstString(rowMap, "code"))
+			if code == "" {
+				continue
+			}
+			for _, carrier := range []string{"ct", "cu", "cm"} {
+				cell, ok := asMap(rowMap[carrier])
+				if !ok || !strings.EqualFold(stringValue(cell["status"]), "ok") {
+					continue
+				}
+				proto := firstString(cell, "probe_protocol")
+				if matFam != "" {
+					proto += "/" + matFam
+				}
+				if payload := cell["payload_bytes"]; payload != nil {
+					proto += "/" + fmt.Sprint(payload) + "B"
+				}
+				ident := "province_" + code + "_" + carrier
+				addNumber(out, measurementKey("ping", ident, "avg_latency_ms"), measurement{
+					section: "ping", name: ident + "/latency", unit: "ms",
+					protocol: proto, provider: "provinces_cn", target: firstString(cell, "target"),
+					catalogRevision: matRev, requireCatalog: matRev != "", direction: directionLower,
+				}, cell["avg_latency_ms"])
+			}
+		}
+	}
 }
 
 func extractSpeed(out map[string]measurement, section map[string]any, revision string) {

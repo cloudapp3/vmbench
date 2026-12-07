@@ -27,6 +27,13 @@ type Workload interface {
 	Validate() error
 }
 
+// CleanupWorkload may be implemented by workloads that share reusable scratch
+// resources (such as a pre-allocated fio disk file across multiple queue-depth
+// passes) so RunAll can release them deterministically once all passes finish.
+type CleanupWorkload interface {
+	Cleanup()
+}
+
 // ProcessedKind describes the cumulative quantity returned by Workload.Run.
 // Rate, score, latency, and diagnostic values must remain ProcessedUnknown.
 type ProcessedKind uint8

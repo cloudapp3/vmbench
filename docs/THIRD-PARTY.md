@@ -27,3 +27,15 @@ against a SHA-256 pin compiled into `toolbin/toolbin.go`; a mismatch fails
 closed and nothing is installed. Repinning follows the normal review process:
 rebuild the assets, upload them with `gh release upload tools --clobber`,
 and update the hashes in the same change.
+
+## Embedded Network Node Datasets
+
+The versioned China carrier speedtest catalog (`nodecatalog/nodes.json`) and
+the Mainland China 31-province return-delay catalog (`bench/netio/provinces_cn.json`)
+derive endpoint lists from the following MIT-licensed open datasets:
+
+| Dataset | License | Source |
+|---|---|---|
+| spiritLHLS/icmp_targets | MIT | https://github.com/spiritLHLS/icmp_targets |
+| spiritLHLS/speedtest.cn-CN-ID | MIT | https://github.com/spiritLHLS/speedtest.cn-CN-ID |
+| spiritLHLS/speedtest.net-CN-ID | MIT | https://github.com/spiritLHLS/speedtest.net-CN-ID |
