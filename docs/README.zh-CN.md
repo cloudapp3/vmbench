@@ -15,7 +15,7 @@ vmbench 是一个 Go 编写的跨平台 VPS / 主机测评工具，提供 CLI、
 - 输出原始指标，原始指标是唯一事实来源
 - 保留结构化错误，便于自动化系统判断工具缺失或网络受限
 - IP Quality 的 0-100 风险评分属于业务诊断，不等于 benchmark 总分
-- 综合评估是独立派生层：`vmbench score` 用版本化基线做确定性评分（同输入 ⇒ 同输出），不修改原始报告
+- 版本化基线评估由独立的 Go 包提供，原始报告保持可独立使用
 
 ## 快速开始
 
@@ -26,34 +26,27 @@ VMBENCH_BIN_DIR="$(
   curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash -s -- --print-install-dir
 )" && export PATH="$VMBENCH_BIN_DIR:$PATH"
 
-# 默认进入 TUI
+# 有交互式终端时进入 TUI，否则运行完整体检
 vmbench
 
-# CLI 硬件测评（不带 preset/only/skip 时只跑 hardware）
-vmbench --json-out report.json --html report.html
+# CLI 硬件测评
+vmbench run --only hardware --json-out report.json --html report.html
 vmbench --filter 'sysbench|fio|OpenSSL'
 vmbench --hardware-tool sysbench,openssl,fio,dd
 
 # VPS 综合测评（preset 或 only/skip 选择 section）
-vmbench --preset quick
-vmbench --preset website --json-out checkup.json --html checkup.html
+vmbench run -q
+vmbench run --json-out checkup.json --html checkup.html
 vmbench --markdown checkup.md   # 论坛直贴 markdown（流媒体折叠、已脱敏）
 vmbench --only ping,mail
 vmbench --only hardware --hardware-tool dd,stream,mbw
 vmbench --node-catalog auto --node-revision 2026-07-13.1 --save-history
 vmbench --quiet --json-out checkup.json
 
-# 派生评估（版本化基线，确定性评分）
-vmbench score report.json
-
 # 分享（显式触发：投影已脱敏报告并上传，返回链接）
 vmbench share report.json --dry-run    # 只看 payload 与脱敏清单，零网络
-vmbench share report.json              # 上传 dpaste（默认），打印 URL
+vmbench share report.json              # 优先上传 VPSHub，打印回执
 vmbench share report.json --provider dpaste,0x0   # 显式 fallback 链
-
-# 节点目录
-vmbench nodes list --node-catalog embedded
-vmbench nodes health --node-catalog auto --ip-family v6
 ```
 
 安装目录自动选择：已有安装（`~/.local/bin`、`~/bin`、`/usr/local/bin`）优先复用；root 安装使用 `/usr/local/bin`；普通用户优先选择已在 `PATH` 中的 `~/.local/bin` 或 `~/bin`。自动装到主目录且该目录不在 `PATH` 时，安装脚本会把一条幂等的 `export PATH=...` 追加到当前 shell 的启动文件（`.zshrc`、`.bashrc` 或 `.profile`）并打印精确的 reload 命令；其他 shell 只给警告。其他 flags：`--dir PATH` 自定义目录（绝不改 shell 启动文件，只打印 PATH 提示）、`--system` 系统级安装（仅在需要时用 sudo 检查和写入目标）、`--version vX.Y.Z` 固定版本、`--no-modify-path` 不动启动文件、`--print-install-dir` 供脚本读取安装目录、`--skip-verify` 跳过校验；`VMBENCH_INSTALL_DIR` 等价于 `--dir`。
@@ -70,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh |
 
 其他安装方式（固定版本、自定义目录、Windows、`go install`、源码构建）：源码方式可用 `go install github.com/cloudapp3/vmbench/cmd/vmbench@latest`，或本地构建 `go build -o vmbench ./cmd/vmbench`（项目验证脚本 `./sh/build.sh` 使用 CGO_ENABLED=0，输出到临时目录，可用 `VMBENCH_OUTPUT_DIR` 覆盖）；完整说明见[英文 README](README.en.md) 的 Install 一节。
 
-`vmbench` 一个命令同时覆盖硬件基准与 VPS 综合测评：不带 `--preset` / `--only` / `--skip` 时只编排外部工具硬件基准（等价 v0.7.0 的 `vmbench run`），preset 或 `--only` 选择网络 section 后走综合测评（原 `vmbench suite`）；路由、测速、IP 质量等网络诊断都在同一命令面上。workload 始终串行隔离执行，线程数与队列深度由外部工具参数定义。
+`vmbench run` 默认运行九项完整体检，`run -q` 选择快速体检。仅选择 `hardware` 时生成基准报告，其余组合生成综合体检报告。
 
 ## 界面语言
 
@@ -109,14 +102,14 @@ TCP Ping 将连接成功和 TCP RST/refused 都视为收到目标响应，计入
 常用参数：
 
 ```bash
-vmbench --preset full|quick|website|proxy|mail
+vmbench run -q
 vmbench --only ping,mail
 vmbench --skip media
-vmbench --ip-version v4|v6|dual
-vmbench --redact ips|none
+vmbench run --dual
+vmbench run --redact ips
 ```
 
-网络节点来自版本化 catalog。`--node-catalog` 支持 `embedded`、`auto` 或 JSON 路径；`--node-revision` 固定精确 revision，不匹配时在 probe 前失败。`auto` 每次尝试自动拉取（HTTPS + 严格 schema 校验 + 镜像链，最多约 5 秒），任何失败静默回退已验证缓存→embedded，不产生 warning。`vmbench nodes verify/update` 使用调用方显式提供的 Ed25519 公钥和 detached signature；`nodes health` 进行有界可用性检查。
+网络节点来自版本化 catalog。`--node-catalog` 支持 `embedded`、`auto` 或 JSON 路径；`--node-revision` 固定精确 revision，不匹配时在 probe 前失败。`auto` 每次尝试自动拉取（HTTPS + 严格 schema 校验 + 镜像链，最多约 5 秒），任何失败静默回退已验证缓存→embedded，不产生 warning。
 
 报告默认脱敏：本机公网 IPv4/IPv6 会在全部出口（Console/JSON/HTML/markdown/历史/TUI/MCP）被一致替换为文档保留段占位地址（`203.0.113.x` / `2001:db8::x`），内嵌该地址的 BGP/CIDR 网段与反向 DNSBL 标签一并替换；内网 IP、hostname、路由 hop、远端节点 IP 保留。`--redact none` 可保留真实地址（CLI 会输出分享警告）；TUI 与 MCP 恒为脱敏。
 
@@ -124,14 +117,7 @@ vmbench --redact ips|none
 
 ## 分享（share）
 
-`vmbench share <report.json|->` 把保存的 run/体检报告投影成可直贴的 payload，并且只有执行该子命令时才会上传、返回链接：
-
-- payload 复用 `--markdown` 投影（`--format json` 则是脱敏后报告 JSON 本体），尾部追加一行"由 vmbench share 生成 · 实际脱敏了什么"的尾注——只陈述真实发生的事，不伪造声明
-- 显式授权：基准运行、TUI、MCP 都不会调用 share，零默认上传
-- 脱敏在报告层 IP 掩码之上额外掩掉结构化 hostname（`--format json` 可见）；`--redact none` 保留真实地址并打印警告
-- `--dry-run` 只打印 payload 与脱敏清单，零网络；`--save-payload FILE` 以 0600 原子保存一份与上传字节完全一致的副本
-- provider：`dpaste`（默认）、`0x0`、`paste_rs`、`custom`（需 `--share-endpoint`，仅 https）；fallback 链用户显式指定（如 `--provider dpaste,0x0`），仅网络错误或 5xx 才试下一家，同一 payload 最多成功上传一次
-- payload 超过 512 KiB 直接拒绝并给出收敛建议（`--format text`、流媒体折叠），绝不静默截断
+`vmbench share` 默认分享最新历史报告，也可指定 JSON 文件。可用 `--dry-run` 在本地查看脱敏内容。`vmbench run --share --tag "我的机型"` 会在开测前向 VPSHub 请求实时会话。TUI 需要在上传前确认。默认依次尝试 VPSHub、dpaste、0x0 和 paste.rs，体积上限为 512 KiB。
 
 ## TUI
 
@@ -154,7 +140,7 @@ Dashboard 支持：
 
 ## 外部工具策略
 
-硬件测评只调度外部工具：
+硬件测评优先使用平台默认工具：
 
 - Linux 默认：`sysbench` / `openssl` / `fio`
 - macOS 默认：`openssl`
@@ -164,7 +150,7 @@ Dashboard 支持：
 - `geekbench`：可选 CPU upstream score，不默认跑，不作为 vmbench 总分
 - `winsat`：Windows CPU / 内存 / 磁盘（Windows 默认，也可显式选择）
 
-硬件测评（默认硬件选择或体检组合里启用 hardware）会在执行前预检当前 filter 会命中的缺失工具；缺 fio/sysbench 时先自动下载 pin 版静态二进制（Linux，装到用户缓存目录，不改动系统；`--no-tools-fetch` 或 `VMBENCH_NO_TOOLS_FETCH` 可关闭），下载失败或被关闭时回退为提示 Debian/Ubuntu 安装命令与 `vmbench tools fetch` 获取提示。未被 filter 选中的 adapter 不产生误导提示；实际缺失的工具不会触发进程内 fallback 或被静默跳过，而是进入结构化 `error` 字段。官方源码和 release 主包默认不内置第三方二进制工具；`vmbench tools fetch`（fio、sysbench，Linux amd64/arm64）可从本仓库 `tools` release 的独立资产按编译期 SHA-256 pin 下载静态构建并安装到用户缓存目录（`~/.cache/vmbench/binaries/`），不改动系统软件包；自动下载与手动 fetch 均可用 `VMBENCH_TOOLS_URL` 指定镜像（手动时 `--url` 优先）。Linux 本地 fallback 另可从解析后的 vmbench 可执行文件相邻 `binaries/` 或同目录加载，例如 `<exe-dir>/binaries/sysbench_x64`，不会搜索当前工作目录。
+Linux 上缺少 fio 或 sysbench 时自动下载固定版本的静态二进制，校验 SHA-256 后写入用户缓存。默认工具不可用时，可使用标注为 `builtin-go` 的纯 Go 测项。使用 `--no-tools-fetch` 或 `VMBENCH_NO_TOOLS_FETCH=1` 关闭下载，使用 `VMBENCH_TOOLS_URL` 指定镜像。
 
 ## 报告与网络失败语义
 
@@ -175,7 +161,7 @@ Dashboard 支持：
 - Go traceroute 依赖系统 `traceroute` / `tcptraceroute` / `tracepath` / `tracert`；逐目标保留解析地址、是否到达和状态，命令缺失或无有效 hop 会结构化报错，未到目标但有 hops 则为 `partial`。
 - IP Quality 只有在元数据、公网 IPv4、DNSBL 和 Port 25 探测均得到确定结论时才生成 0-100 风险 score，不确定时 fail-closed 并保留 error/detail。
 - 体检 JSON 使用 schema-v2 envelope，包含 report/app/system/time/config/catalog provenance，并保留旧 v1 字段；Route 包含 `resolved_target/destination_reached/status`，Ping 包含 `connection_state`。体检 HTML 展示硬件 workload、网络身份、完整 route hops、各网络 section 明细和 error。
-- CLI 的 `--json` / `--html` / `--markdown` 使用同目录临时文件、fsync、rename 原子导出，Unix mode 为 `0600`。`--save-history [--history-tag TAG]` 可写入原子本地历史（Unix 目录 `0700`、文件 `0600`）；`history add/list/show/delete` 管理本地报告。
+- CLI 的 `--json` / `--html` / `--markdown` 使用同目录临时文件、fsync、rename 原子导出，Unix mode 为 `0600`。`--save-history [--history-tag TAG]` 可为已自动保存的本地报告指定标签，也可用 `--tag` 或 `--no-history`。用 `history`、`history <id>` 和 `history rm <id>` 管理本地报告。
 
 ## 文档
 

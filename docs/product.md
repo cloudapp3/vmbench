@@ -10,7 +10,7 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 - 结构化报告
 - TUI / CLI 双入口，TUI 内支持主题切换、全页滚动、帮助页、鼠标操作、历史记录浏览与 workload 详情
 - 适合自动化采集和横向对比
-- 一条命令双形态：不带参数只测硬件，`--preset` / `--only` 选择网络 section 后提供类似 YABS 的一键完整体检（含全部网络诊断）
+- 一条命令运行完整体检，`-q` 可做快速体检，`--only hardware` 可单独测试硬件
 - 结构像 ECS：按模块、按场景、按原始指标展示
 
 ## 核心能力
@@ -32,7 +32,7 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 - Memory：sysbench 顺序读/写带宽、随机读延迟；STREAM / mbw 可选启用
 - Disk：fio 4K 随机读/写 Q1/Q32、1M 顺序读/写 Q1/Q8；dd sequential write/read 可选启用，Linux read 使用 direct I/O
 - Windows：默认使用 WinSAT CPU / memory / disk
-- 说明：硬件跑分只依赖外部工具；CLI/TUI 为当前 filter 会命中的 workload 预检缺失工具，缺 fio/sysbench 时先自动下载 pin 版静态二进制（Linux，装到用户缓存目录，不改动系统；`--no-tools-fetch`/`VMBENCH_NO_TOOLS_FETCH` 可关）。下载失败或下载被关闭时回退原行为：提示 Debian/Ubuntu 安装命令与 `vmbench tools fetch`，受影响 workload 进入结构化 error，不回退到进程内算法
+- 说明：缺少 fio 或 sysbench 时，Linux 可自动下载固定版本的静态二进制并写入用户缓存。`--no-tools-fetch` / `VMBENCH_NO_TOOLS_FETCH` 可关闭下载。默认工具仍不可用时，可使用标注为 `builtin-go` 的纯 Go 测项。
 
 ### Network
 - Network Info：本机虚拟化 + 公网 IPv4/IPv6、ASN、provider、location 与 `direct/translated/unknown` NAT 证据
@@ -59,7 +59,7 @@ vmbench 输出的是原始测量数据：
 
 硬件默认 workload 会拆分输出 memory read/write/latency 与 fio 4K/1M 多队列深度结果。缺少默认外部工具时，纯 Go 测项以 `(builtin-go)` 标明来源。`--disk-path` 可指定多个目录或自动选择挂载点，`--geekbench-version` 可固定 Geekbench 版本。
 
-原始指标是唯一事实来源。确定性派生评估（综合 index/等级）由独立命令 `vmbench score` 基于版本化基线生成，派生命令不会回写或修改原始报告。
+原始指标是唯一事实来源。确定性派生评估（综合 index/等级）由独立的 `score` Go 包基于版本化基线生成。
 
 体检 JSON 使用 schema v2 envelope：`report_kind`、`report_id`、app build、system、timestamps/duration、规范化 config、catalog provenance 和九个 section，同时保留旧 `version`/Unix time 字段给 v1 consumer。Route 结果包含 `resolved_target/destination_reached/status`，Ping 结果包含 `connection_state`。体检 HTML 展示硬件 workload、网络身份、完整 route hops、ping、speed provider、IP quality、网站/TG、mail、media 及其 detail/error，而不是只给 section 摘要。
 
@@ -70,11 +70,10 @@ CLI / TUI / 报告标签支持英文与简体中文（`--lang`、`VMBENCH_LANG`�
 ## 使用方式
 
 ```bash
-vmbench --json-out report.json
+vmbench run --only hardware --json-out report.json
 vmbench --filter 'sysbench|fio|OpenSSL'
 vmbench --hardware-tool sysbench,openssl,fio,dd
-vmbench checkup --preset quick --lang zh-CN
-vmbench --preset website
+vmbench run -q --lang zh-CN
 vmbench --only ping,mail
 vmbench --only ping --ping-scope provinces
 vmbench --only speed --speed-provider global
@@ -83,21 +82,18 @@ vmbench --ip-version dual
 vmbench --quiet --json-out checkup.json
 vmbench --node-catalog auto --node-revision 2026-07-13.1 --save-history
 vmbench mcp serve --transport stdio
-vmbench score report.json
-vmbench nodes list --node-catalog embedded
-vmbench nodes health --node-catalog auto --ip-family v6
 ```
 
-`vmbench` 一个命令覆盖硬件基准与综合测评：不带 `--preset` / `--only` / `--skip` 时只编排 sysbench / fio / OpenSSL / WinSAT 等外部工具的硬件基准（run 报告，固定 `scope=hardware`、`extensions=false`），preset 或 `--only` 选择网络 section 后走综合测评（体检报告），网络诊断（route、speed、IP 质量等）都在同一命令面上。所有 workload 串行隔离执行，线程数和队列深度由适配器定义。硬件测评会在执行前检查当前 filter 实际涉及的工具是否可解析，但缺失工具不会被静默跳过。
+仅选择硬件时生成基准报告（`scope=hardware`），其余组合生成体检报告。未选预设或模块时，`--filter`、`--hardware-tool` 等硬件专用参数也会选择硬件模式。硬件 workload 串行执行。
 
 ## 体检场景预设
 
-不带 section 参数时默认只跑 hardware（等价 v0.7.0 的 `vmbench run`）；`--preset` 用于按 VPS 使用场景选择 section，让新用户保持一键体验，也让自动化任务可以稳定复用同一组维度。`full` 是 TUI 默认全选清单的 CLI 等价物，供脚本/CI 免 TTY 跑完整体检。
+CLI 默认运行 `full` 完整体检。`-q` 选择快速体检。原有 `website`、`proxy`、`mail` 预设仍兼容显式调用。
 
 | Preset | 使用场景 | Sections |
 |---|---|---|
 | `full` | 完整体检，TUI 默认全选的等价物 | 全部九个 section |
-| `quick` | 快速概览，接近 YABS 的轻量一键体验 | `hardware,network_info,speed,ip_quality` |
+| `quick` | 快速概览，接近 YABS 的轻量一键体验 | `hardware,network_info,speed,ip_quality,media` |
 | `website` | 建站 / 服务端部署 | `hardware,network_info,route,ping,speed,ip_quality,reachability,mail` |
 | `proxy` | 代理 / 解锁 / 网络体验 | `network_info,route,ping,speed,ip_quality,reachability,media` |
 | `mail` | 邮件服务器可用性 | `network_info,route,ip_quality,mail` |
@@ -140,20 +136,15 @@ Ping 会保留逐目标结果，全部目标失败时额外返回聚合错误。
 
 网络节点从硬编码常量迁移为版本化 catalog。内置快照保证离线可运行；`--node-catalog embedded|auto|PATH` 选择数据源，`--node-revision` 固定 revision。`auto` 每次尝试拉取最新 manifest（HTTPS + 严格 schema 校验、镜像链、共享 5s 超时），成功后把原文写入缓存作离线兜底；任何失败（网络/镜像不可达/schema 无效/pin 不匹配）静默回退缓存→embedded，不影响测评执行，不产生 warning。节点 ID、地区、城市、运营商、ASN、IP family、protocol、endpoint、source 和流量预算进入 catalog，并由报告记录最终 source（`remote`/`auto`/`embedded`/`path`）/revision/node IDs；download 的 `traffic_bytes` 会限制单次响应体读取量。
 
-```bash
-vmbench nodes list --node-catalog embedded --json
-vmbench nodes verify --node-catalog PATH --signature nodes.sig --public-key nodes.pub
-vmbench nodes update --url URL --signature URL --public-key nodes.pub
-vmbench nodes health --node-catalog auto --kind route --ip-family v6 --json
-```
+`nodecatalog` Go 包中的签名更新流程要求显式 Ed25519 公钥，先验证 detached signature 和严格 schema，再原子替换缓存；Unix 文件 mode 为 `0600`。签名、revision 或 schema 不满足时 fail-closed，不启动探测也不覆盖旧缓存。
 
-更新流程要求显式 Ed25519 公钥，先验证 detached signature 和严格 schema，再原子替换缓存；Unix 文件 mode 为 `0600`。签名、revision 或 schema 不满足时 fail-closed，不启动探测也不覆盖旧缓存。
+CLI 和 TUI 默认保存本地历史。CLI 支持 `--tag` 和 `--no-history`，用 `history`、`history <id>`、`history rm <id>` 管理报告。`share` 默认读取最近一份报告。CLI 的 JSON/HTML 导出和历史记录通过同目录临时文件原子写入。Unix 文件权限为 `0600`，其他平台依赖系统 ACL。
 
-`vmbench` 可用 `--save-history [--history-tag TAG]` 保存报告（TUI 跑完自动保存）。`history add/list/show/delete` 管理已有 JSON，`share --last` 和 `score --last` 读取最近一份报告。CLI 的 JSON/HTML 导出和历史记录通过同目录临时文件原子写入。Unix 文件权限为 `0600`，其他平台依赖系统 ACL。
-
-分享需要显式授权，可运行 `vmbench share`、在测评时传入 `--share`，或在 TUI 体检结果页按 `u` 确认上传。客户端默认掩掉本机公网 IP 和结构化 hostname，MCP v1 不提供上传工具。默认链依次为 `bench_hub,dpaste,0x0,paste_rs`。`vmbench serve-share` 接受分享内容，对结构化报告再次脱敏，并提供可复制论坛 Markdown 的结果页。
+分享需要显式授权，可运行 `vmbench share`、在测评时传入 `--share`，或在 TUI 体检结果页按 `u` 确认上传。客户端默认掩掉本机公网 IP 和结构化 hostname，MCP v1 不提供上传工具。默认链依次为 `bench_hub,dpaste,0x0,paste_rs`。独立的 `vmbench-hub` 也可接受分享内容，对结构化报告再次脱敏，并提供可复制论坛 Markdown 的结果页。
 
 CLI 和 Markdown 会根据实际采集结果展示机型配置、超售迹象、网络底细、回程线路及综合表现。终端加 `--verbose` 可展开诊断细节。查看 31 省延迟用 `--preset full` 或 `--only ping --ping-scope provinces`。随测随分享的 `--share` 和 TUI 上传优先向 `bench_hub` 发送脱敏 JSON，文本服务收到 Markdown。
+
+随测分享在开测前向 VPSHub 请求实时会话，上传后显示验真结果、可选的机型标签和论坛发帖代码。历史报告和 TUI 的测后分享不包含开测会话。论坛 Markdown 保留顶部摘要并折叠分项原始表。
 
 Route/Ping 报告区分 catalog protocol 与实际 `probe_protocol/probe_tool`。只有 unit、实际 protocol/IP family、provider/probe tool、target/node 及必要的 catalog revision 兼容时，内部库 `checkupcompare` 才计算 delta。不兼容值保留，并给出原因。Route 还必须显式为 `status=ok` 且 `destination_reached=true`。Mail 只比较 `status=open` 的成功连接延迟。
 
@@ -179,7 +170,7 @@ Route/Ping 报告区分 catalog protocol 与实际 `probe_protocol/probe_tool`�
 | `vmbench_sysinfo` | 输出当前主机系统信息和 warning |
 | `vmbench_run` | 运行基准（MCP 默认 `iterations=1`；不带 section 参数只跑 hardware，preset/only/skip 选择网络 section 后返回体检报告） |
 
-MCP 输出仍然遵守 vmbench 的产品原则：只返回原始指标和结构化诊断；派生评估由 `vmbench score` CLI 提供，MCP 本身不评分。IP Quality 的风险评分属于业务诊断，不是 benchmark 总分。
+MCP 输出仍然遵守 vmbench 的产品原则：只返回原始指标和结构化诊断；派生评估可通过独立的 `score` Go 包执行。IP Quality 的风险评分属于业务诊断，不是 benchmark 总分。
 
 安全边界：
 

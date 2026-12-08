@@ -1,6 +1,8 @@
 package i18n
 
 import (
+	"strings"
+
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 )
@@ -12,6 +14,15 @@ import (
 
 // StringWidth returns the display width of s in terminal cells.
 func StringWidth(s string) int {
+	return runewidth.StringWidth(s)
+}
+
+// CellWidth returns the visible terminal cell width of s, transparently
+// stripping ANSI escape sequences when present.
+func CellWidth(s string) int {
+	if strings.Contains(s, "\x1b") {
+		return ansi.StringWidth(s)
+	}
 	return runewidth.StringWidth(s)
 }
 
@@ -39,6 +50,26 @@ func PadCells(s string, width int) string {
 		s = runewidth.Truncate(s, width, "")
 	}
 	return runewidth.FillRight(s, width)
+}
+
+// PadStyledCells pads an optionally ANSI-styled string s with trailing spaces
+// so its visible width equals width terminal cells.
+func PadStyledCells(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if !strings.Contains(s, "\x1b") {
+		return PadCells(s, width)
+	}
+	w := ansi.StringWidth(s)
+	if w > width {
+		s = ansi.Truncate(s, width, "")
+		w = ansi.StringWidth(s)
+	}
+	if w < width {
+		return s + strings.Repeat(" ", width-w)
+	}
+	return s
 }
 
 // StyledWidth and TruncateStyled are ANSI-aware variants for strings that

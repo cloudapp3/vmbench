@@ -13,20 +13,6 @@ import (
 	"github.com/cloudapp3/vmbench/history"
 )
 
-func TestParseHistoryAddArgsSupportsTrailingTag(t *testing.T) {
-	path, tag, help, err := parseHistoryAddArgs([]string{"report.json", "--tag", "baseline"})
-	if err != nil || help || path != "report.json" || tag != "baseline" {
-		t.Fatalf("parseHistoryAddArgs = %q %q %t %v", path, tag, help, err)
-	}
-	path, tag, help, err = parseHistoryAddArgs([]string{"--tag=candidate", "report.json"})
-	if err != nil || help || path != "report.json" || tag != "candidate" {
-		t.Fatalf("parseHistoryAddArgs equals form = %q %q %t %v", path, tag, help, err)
-	}
-	if _, _, _, err := parseHistoryAddArgs([]string{"a.json", "b.json"}); err == nil {
-		t.Fatal("parseHistoryAddArgs accepted multiple paths")
-	}
-}
-
 func TestWriteReportComparisonDetectsKindsAndRejectsMixed(t *testing.T) {
 	runA := []byte(`{"timestamp":"2026-07-12T01:00:00Z","system":{},"config":{},"results":{"workloads":[]}}`)
 	runB := []byte(`{"timestamp":"2026-07-13T01:00:00Z","system":{},"config":{},"results":{"workloads":[]}}`)
@@ -73,87 +59,73 @@ func TestHistoryCompareRejectsMixedLatestReports(t *testing.T) {
 	}
 }
 
-func TestHistoryCLILifecycleAndCheckupCompare(t *testing.T) {
+func TestHistoryCLILifecycleDefaultListDirectShowAndRm(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("VMBENCH_HISTORY_DIR", filepath.Join(dir, "history"))
+	histDir := filepath.Join(dir, "history")
+	t.Setenv("VMBENCH_HISTORY_DIR", histDir)
 	basePath := filepath.Join(dir, "base.json")
 	candidatePath := filepath.Join(dir, "candidate.json")
 	writeCheckupHistoryFixture(t, basePath, "checkup-base", "2026-07-15T01:00:00Z", 20)
 	writeCheckupHistoryFixture(t, candidatePath, "checkup-candidate", "2026-07-16T01:00:00Z", 10)
 
-	output, code := captureStdout(t, func() int {
-		return run([]string{"history", "add", basePath, "--tag", "baseline"})
-	})
-	if code != 0 {
-		t.Fatalf("history add baseline exit = %d", code)
-	}
-	baseID := strings.TrimSpace(output)
-	if baseID == "" {
-		t.Fatal("history add baseline returned an empty ID")
+	// `history add` is removed
+	if code := run([]string{"history", "add", basePath}); code != 2 {
+		t.Fatalf("removed history add exit = %d, want 2", code)
 	}
 
-	output, code = captureStdout(t, func() int {
-		return run([]string{"history", "add", "--tag=candidate", candidatePath})
-	})
-	if code != 0 {
-		t.Fatalf("history add candidate exit = %d", code)
-	}
-	candidateID := strings.TrimSpace(output)
-	if candidateID == "" || candidateID == baseID {
-		t.Fatalf("candidate history ID = %q, baseline = %q", candidateID, baseID)
-	}
-
-	output, code = captureStdout(t, func() int { return run([]string{"history", "list"}) })
-	if code != 0 || !strings.Contains(output, baseID) || !strings.Contains(output, candidateID) ||
-		!strings.Contains(output, "baseline") || !strings.Contains(output, "candidate") {
-		t.Fatalf("history list exit = %d, output = %s", code, output)
-	}
-
-	output, code = captureStdout(t, func() int {
-		return run([]string{"history", "show", candidateID})
-	})
-	if code != 0 || !strings.Contains(output, `"report_id": "checkup-candidate"`) {
-		t.Fatalf("history show exit = %d, output = %s", code, output)
-	}
-
-	if vmbench.FeatureCompare {
-		output, code = captureStdout(t, func() int {
-			return run([]string{"history", "compare", "--last", "2"})
-		})
-		for _, want := range []string{"VMBench Checkup Compare", "node-a/latency", "▲+50.0%"} {
-			if code != 0 || !strings.Contains(output, want) {
-				t.Fatalf("history compare exit = %d, output missing %q:\n%s", code, want, output)
-			}
-		}
-	}
-
-	output, code = captureStdout(t, func() int {
-		return run([]string{"history", "delete", baseID})
-	})
-	if code != 0 || !strings.Contains(output, "deleted "+baseID) {
-		t.Fatalf("history delete exit = %d, output = %s", code, output)
-	}
-	store, err := history.Open("")
+	store, err := history.Open(histDir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	baseRec, err := store.AddFile(basePath, "baseline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candRec, err := store.AddFile(candidatePath, "candidate")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// `vmbench history` with no args lists records directly
+	output, code := captureStdout(t, func() int { return run([]string{"history"}) })
+	if code != 0 || !strings.Contains(output, baseRec.ID) || !strings.Contains(output, candRec.ID) ||
+		!strings.Contains(output, "baseline") || !strings.Contains(output, "candidate") {
+		t.Fatalf("history (no-args) exit = %d, output = %s", code, output)
+	}
+
+	// `vmbench history <id>` displays the record directly without needing `show`
+	output, code = captureStdout(t, func() int {
+		return run([]string{"history", candRec.ID})
+	})
+	if code != 0 || !strings.Contains(output, `"report_id": "checkup-candidate"`) {
+		t.Fatalf("history <id> exit = %d, output = %s", code, output)
+	}
+
+	// `vmbench history rm <id>` removes the record
+	output, code = captureStdout(t, func() int {
+		return run([]string{"history", "rm", baseRec.ID})
+	})
+	if code != 0 || !strings.Contains(output, "deleted "+baseRec.ID) {
+		t.Fatalf("history rm exit = %d, output = %s", code, output)
 	}
 	records, err := store.List()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 1 || records[0].ID != candidateID {
-		t.Fatalf("history records after delete = %+v", records)
+	if len(records) != 1 || records[0].ID != candRec.ID {
+		t.Fatalf("history records after rm = %+v", records)
 	}
 }
 
 func TestRunHardwareOnlyOmitsCatalogAndNetworkProvenance(t *testing.T) {
+	t.Setenv("VMBENCH_HISTORY_DIR", t.TempDir())
 	path := filepath.Join(t.TempDir(), "hardware.json")
 	_, code := captureStdout(t, func() int {
 		return run([]string{
 			"--filter", "^definitely-no-workload$",
 			"--iterations", "1",
 			"--quiet",
-			"--json", path,
+			"--json-out", path,
 		})
 	})
 	if code != 3 {

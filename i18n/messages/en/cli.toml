@@ -1,16 +1,16 @@
 # CLI surface: usage, flags, errors, notices, progress, tables, sysinfo labels.
 
 [cli.usage.tagline]
-other = "vmbench — cross-platform CPU and network benchmark toolkit"
+other = "vmbench — cross-platform VPS hardware, routing, IP quality, and streaming checkup CLI"
 
 [cli.usage.header]
 other = "Usage:"
 
 [cli.usage.cmdNoArgs]
-other = "no arguments: interactive TUI (checkbox checklist, then run)"
+other = "interactive TUI (auto-runs full CLI checkup when no TTY)"
 
 [cli.usage.cmdBench]
-other = "run benchmarks; --preset/--only/--skip select sections"
+other = "run full 9-section checkup (-q for fast checkup)"
 
 [cli.usage.cmdTui]
 other = "interactive TUI mode"
@@ -37,10 +37,10 @@ other = "compare two reports"
 other = "assess a report against the scoring baseline"
 
 [cli.usage.cmdShare]
-other = "project a report to a paste-friendly payload and upload it"
+other = "upload latest report (or file) for forum Markdown & PNG card"
 
 [cli.usage.cmdHistory]
-other = "manage local report history"
+other = "list, view, or delete local checkup history"
 
 [cli.usage.cmdUpdate]
 other = "self-update to the latest GitHub release"
@@ -53,17 +53,18 @@ other = "remove vmbench, its history, and owned data"
 
 [cli.usage.examples]
 other = """Examples:
-  vmbench                            interactive TUI (same as no arguments)
-  vmbench --preset quick             hardware + network info + speed + IP quality
-  vmbench --only ping,speed          just these sections
-  vmbench --json-out report.json     hardware run, JSON report to file
-  vmbench score report.json          deterministic assessment of a saved report"""
+  vmbench                            open interactive TUI
+  vmbench run                        run full 9-section checkup (auto-saved to history)
+  vmbench run -q                     fast checkup (hardware + network + speed + IP + streaming)
+  vmbench run --share                run full checkup and upload forum Markdown + PNG card
+  vmbench run --only hw              run hardware benchmark only (or --only media,ip)
+  vmbench share                      share latest checkup report directly"""
 
 [cli.usage.detailHint]
-other = "Run 'vmbench --help' for benchmark flags, or 'vmbench mcp serve --help' for MCP server flags."
+other = "Run 'vmbench run --help' for checkup flags."
 
 [cli.usage.benchDetail]
-other = "Run hardware benchmarks and, with --preset/--only/--skip, the network diagnostic sections. Without a section selection this runs the hardware benchmark only."
+other = "Run the full 9-section VPS checkup by default (hardware, network identity, CN return route, 31-province ping, speed, IP quality, reachability, mail ports, and streaming/AI unlock). Add -q/--quick for a fast ~18s checkup."
 
 [cli.usage.flags]
 other = "Flags:"
@@ -494,6 +495,9 @@ other = "interrupted: partial results were kept (report/history written where re
 
 [cli.notice.scoreHint]
 other = "hint: vmbench score {{.Path}} derives the deterministic assessment (dimension indices, scenario fit, coverage)"
+
+[cli.notice.compareUnavailable]
+other = "note: report comparison is not enabled in this build; run `vmbench score` on each report to compare assessments"
 
 [cli.notice.missingHardwareTools]
 other = "notice: missing hardware tools: {{.Tools}}; affected workloads will be recorded as structured errors"
@@ -1031,3 +1035,6 @@ other = "error: unknown --ping-scope {{.Value}} (valid: core, provinces, all)"
 
 [cli.flag.verbose]
 other = "Show raw diagnostic columns and full command invocations"
+
+[cli.flag.tag]
+other = "Optional plan or SKU label displayed on the shared report card (e.g. 'DMIT LAX.Pro.MALIBU')"

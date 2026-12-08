@@ -48,9 +48,9 @@ jobs:
       - name: Smoke checks
         run: |
           go run ./cmd/vmbench version
-          go run ./cmd/vmbench list
+          go run ./cmd/vmbench run --help
           go run ./cmd/vmbench sysinfo --json
-          go run ./cmd/vmbench --filter 'SHA|AES' --iterations 1 --quiet --json /tmp/vmbench-smoke.json
+          go run ./cmd/vmbench run --only hardware --filter 'SHA|AES' --iterations 1 --quiet --no-tools-fetch --json-out /tmp/vmbench-smoke.json
 
   cross-build:
     needs:

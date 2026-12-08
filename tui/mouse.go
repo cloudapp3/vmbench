@@ -21,13 +21,17 @@ func updateMouse(m Model, msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if m.confirm {
 		return m, nil
 	}
-	if m.page != pageDashboard {
-		return m, nil
-	}
 	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
 		return m, nil
 	}
-	return dashboardClick(m, msg.X, msg.Y)
+	switch m.page {
+	case pageDashboard:
+		return dashboardClick(m, msg.X, msg.Y)
+	case pageCheckupResults:
+		return checkupResultsClick(m, msg.X, msg.Y)
+	default:
+		return m, nil
+	}
 }
 
 // contentOriginY is the screen row where content line 0 renders: header
@@ -71,6 +75,40 @@ func dashboardClick(m Model, x, y int) (tea.Model, tea.Cmd) {
 		m.langExplicit = cycleLangState(m.langExplicit)
 		applyLangState(m.langExplicit)
 		return m, nil
+	}
+	return m, nil
+}
+
+func checkupResultsClick(m Model, x, y int) (tea.Model, tea.Cmd) {
+	if m.checkupReport == nil || checkupShowingCards(m) || m.width < 90 {
+		return m, nil
+	}
+	enabled := enabledCheckupSectionSummaries(m.checkupReport)
+	if len(enabled) == 0 {
+		return m, nil
+	}
+	navW := 28
+	if m.width >= 116 {
+		navW = 32
+	}
+	if x > navW+1 {
+		return m, nil
+	}
+	// Measure content line above the split-pane nav card body:
+	// title (1) + statusLine (1) + optional actionBanner + optional verdictCard + card top border/header/rule (3)
+	top := 2
+	if m.checkupShareConfirm || m.checkupSharing || m.checkupShareURL != "" {
+		top++
+	}
+	if verdict := renderTUIVerdictCard(*m.checkupReport, m.width); verdict != "" {
+		top += lipgloss.Height(verdict)
+	}
+	top += 3
+	row := (y - contentOriginY(m) + m.scroll.offset) - top
+	if row >= 0 && row < len(enabled) {
+		m.checkupSecCur = row
+		m.scroll.offset = 0
+		return clampScroll(m), nil
 	}
 	return m, nil
 }

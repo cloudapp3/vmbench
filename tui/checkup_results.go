@@ -138,7 +138,7 @@ func shareCheckupReportCmd(report checkup.CheckupReport) tea.Cmd {
 			return checkupShareDoneMsg{err: err}
 		}
 		structured, _ := share.Prepare(raw, share.Options{Format: share.FormatJSON, Redact: redact.Default})
-		url, _, err := share.Upload(context.Background(), prepared.Payload, share.UploadOptions{
+		receipt, _, err := share.UploadWithReceipt(context.Background(), prepared.Payload, share.UploadOptions{
 			Providers:    chain,
 			Client:       tuiShareUploadClient,
 			UserAgent:    uaStr,
@@ -147,8 +147,13 @@ func shareCheckupReportCmd(report checkup.CheckupReport) tea.Cmd {
 		if err != nil {
 			return checkupShareDoneMsg{err: err}
 		}
-		_ = tryCopyClipboardOSC52(url)
-		return checkupShareDoneMsg{url: url}
+		snippets := share.BuildForumSnippets(receipt, i18n.Lang() == "zh-CN")
+		copyText := snippets.NodeSeekMarkdown
+		if copyText == "" {
+			copyText = receipt.URL
+		}
+		_ = tryCopyClipboardOSC52(copyText)
+		return checkupShareDoneMsg{url: snippets.PrimaryURL}
 	}
 }
 
@@ -181,17 +186,45 @@ func updateCheckupResults(m Model, msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		enabledSecs := enabledCheckupSectionSummaries(m.checkupReport)
 		switch msg.String() {
 		case "tab", "enter":
 			m.checkupDetailView = !checkupShowingCards(m)
 			m.checkupViewSet = true
 			m.scroll.offset = 0
 			return clampScroll(m), nil
+		case "left", "h", "[":
+			if len(enabledSecs) > 0 {
+				m.checkupSecCur = (m.checkupSecCur - 1 + len(enabledSecs)) % len(enabledSecs)
+				m.scroll.offset = 0
+			}
+			return clampScroll(m), nil
+		case "right", "]":
+			if len(enabledSecs) > 0 {
+				m.checkupSecCur = (m.checkupSecCur + 1) % len(enabledSecs)
+				m.scroll.offset = 0
+			}
+			return clampScroll(m), nil
+		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			idx := int(msg.String()[0] - '1')
+			if idx >= 0 && idx < len(enabledSecs) {
+				m.checkupSecCur = idx
+				m.scroll.offset = 0
+			}
+			return clampScroll(m), nil
 		case "up", "k":
+			if !checkupShowingCards(m) && m.width >= 90 && len(enabledSecs) > 0 && m.scroll.offset == 0 {
+				m.checkupSecCur = (m.checkupSecCur - 1 + len(enabledSecs)) % len(enabledSecs)
+				return clampScroll(m), nil
+			}
 			m = syncScrollPage(m)
 			m.scroll.offset -= 3
 			return clampScroll(m), nil
 		case "down", "j":
+			if !checkupShowingCards(m) && m.width >= 90 && len(enabledSecs) > 0 && maxScrollOffset(pageContent(m), contentViewportHeight(m)) == 0 {
+				m.checkupSecCur = (m.checkupSecCur + 1) % len(enabledSecs)
+				return clampScroll(m), nil
+			}
 			m = syncScrollPage(m)
 			m.scroll.offset += 3
 			return clampScroll(m), nil
@@ -232,11 +265,11 @@ func renderCheckupTabStrip(showingCards bool, width int) string {
 	zh := i18n.Lang() == "zh-CN"
 	ovLabel := "Overview"
 	dtLabel := "Detail Cards"
-	hint := "(Tab to switch · ↑↓ scroll)"
+	hint := "(1-9/←→ section · Tab view · ↑↓ scroll)"
 	if zh {
 		ovLabel = "一屏总览"
 		dtLabel = "分项详情卡"
-		hint = "(Tab 切换视图 · ↑↓ 滚动)"
+		hint = "(1-9/←→ 切章节 · Tab 切视图 · ↑↓ 滚动)"
 	}
 	activeStyle := lipgloss.NewStyle().Bold(true).Foreground(t.Primary)
 	inactiveStyle := lipgloss.NewStyle().Foreground(t.Muted)
@@ -387,6 +420,44 @@ func viewCheckupResults(m Model) string {
 	return strings.Join(parts, "\n")
 }
 
+func enabledCheckupSectionSummaries(r *checkup.CheckupReport) []checkup.SectionSummary {
+	if r == nil {
+		return nil
+	}
+	var out []checkup.SectionSummary
+	for _, s := range r.Sections() {
+		if s.Enabled {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func renderSingleCheckupSectionCard(r checkup.CheckupReport, id checkup.SectionID, width int) string {
+	switch id {
+	case checkup.SectionHardware:
+		return hardwareResultCard(r, width)
+	case checkup.SectionNetworkInfo:
+		return networkInfoResultCard(r, width)
+	case checkup.SectionRoute:
+		return routeResultCard(r, width)
+	case checkup.SectionPing:
+		return pingResultCard(r, width)
+	case checkup.SectionSpeed:
+		return speedResultCard(r, width)
+	case checkup.SectionIPQuality:
+		return ipQualityResultCard(r, width)
+	case checkup.SectionReachability:
+		return reachabilityResultCard(r, width)
+	case checkup.SectionMail:
+		return mailResultCard(r, width)
+	case checkup.SectionMedia:
+		return mediaResultCard(r, width)
+	default:
+		return ""
+	}
+}
+
 func viewCheckupResultsOverview(
 	m Model,
 	r checkup.CheckupReport,
@@ -395,27 +466,94 @@ func viewCheckupResultsOverview(
 	actionBanner string,
 ) string {
 	t := theme.Active
+	zh := i18n.Lang() == "zh-CN"
 	lineWidth := m.width - 4
 	statusLine := lipgloss.NewStyle().Bold(true).Foreground(statusColor).Render(
-		truncStr(fmt.Sprintf("%s %s", statusIcon, statusWord), lineWidth),
-	)
+		truncStr(fmt.Sprintf("  %s %s", statusIcon, statusWord), lineWidth),
+	) + "  " + renderCheckupTabStrip(false, m.width-20)
+
+	enabled := enabledCheckupSectionSummaries(&r)
+
+	// Split-pane Cockpit Browser on standard/wide terminals (>= 90 cols):
+	// Top pinned 5-row Verdict Card + Left [1-9] Section Navigator + Right Focused Detail Card!
+	if m.width >= 90 && len(enabled) > 0 {
+		parts := []string{title, statusLine}
+		if actionBanner != "" {
+			parts = append(parts, actionBanner)
+		}
+		if verdict := renderTUIVerdictCard(r, m.width); verdict != "" {
+			parts = append(parts, verdict)
+		}
+		cur := m.checkupSecCur
+		if cur < 0 || cur >= len(enabled) {
+			cur = 0
+		}
+
+		navW := 28
+		if m.width >= 116 {
+			navW = 32
+		}
+		detailW := m.width - navW - 2
+
+		var navRows []string
+		for idx, sec := range enabled {
+			band := "  "
+			if idx == cur {
+				band = lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render("▎ ")
+			}
+			dot := "●"
+			dotColor := t.Success
+			switch strings.ToLower(strings.TrimSpace(sec.Status)) {
+			case "ok":
+			case "partial":
+				dot = "◐"
+				dotColor = t.Warning
+			default:
+				dot = "○"
+				dotColor = t.Danger
+			}
+			numStr := lipgloss.NewStyle().Foreground(t.Muted).Render(fmt.Sprintf("%d ", idx+1))
+			dotStr := lipgloss.NewStyle().Foreground(dotColor).Bold(true).Render(dot + " ")
+			lblMax := navW - 10
+			lbl := truncStr(checkupSectionLabel(sec.ID), lblMax)
+			lblStyle := lipgloss.NewStyle().Foreground(t.Fg)
+			if idx == cur {
+				lblStyle = lblStyle.Bold(true).Foreground(t.Primary)
+			}
+			navRows = append(navRows, band+numStr+dotStr+lblStyle.Render(lbl))
+		}
+		navTitle := "Sections [1-9]"
+		if zh {
+			navTitle = "分项导航 [1-9]"
+		}
+		navCard := comp.Card{
+			Title:   navTitle,
+			Body:    strings.Join(navRows, "\n"),
+			Accent:  t.Secondary,
+			Width:   navW,
+			Focused: true,
+		}.Render()
+
+		rightCard := renderSingleCheckupSectionCard(r, enabled[cur].ID, detailW)
+		parts = append(parts, lipgloss.JoinHorizontal(lipgloss.Top, navCard, "  ", rightCard))
+		return strings.Join(parts, "\n")
+	}
+
+	// Narrow fallback (< 90 cols): compact 1-line summary list
 	tabLine := renderCheckupTabStrip(false, m.width)
-	parts := []string{title, statusLine, tabLine}
+	parts := []string{title, lipgloss.NewStyle().Bold(true).Foreground(statusColor).Render(truncStr(fmt.Sprintf("%s %s", statusIcon, statusWord), lineWidth)), tabLine}
 	if actionBanner != "" {
 		parts = append(parts, actionBanner)
 	} else if summary := strings.TrimSpace(checkup.OneLineDigest(r)); summary != "" {
 		parts = append(parts, lipgloss.NewStyle().Foreground(t.Secondary).Render(truncStr(summary, lineWidth)))
 	}
 	parts = append(parts, "")
-	baseLen := len(parts)
-	for _, section := range r.Sections() {
-		if !section.Enabled {
-			continue
-		}
-		parts = append(parts, checkupResultCompactLine(r, section, lineWidth))
-	}
-	if len(parts) == baseLen {
+	if len(enabled) == 0 {
 		parts = append(parts, lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.T("tui.checkupResults.noSections")))
+	} else {
+		for _, section := range enabled {
+			parts = append(parts, checkupResultCompactLine(r, section, lineWidth))
+		}
 	}
 	return strings.Join(parts, "\n")
 }
@@ -537,12 +675,24 @@ func hardwareResultCard(r checkup.CheckupReport, width int) string {
 			dispName = strings.NewReplacer(
 				"CPU Single-Core (sysbench)", "CPU 单核算力",
 				"CPU Multi-Core (sysbench)", "CPU 多核算力",
+				"CPU Single-Core (builtin-go)", "CPU 单核算力 (Go)",
+				"CPU Multi-Core (builtin-go)", "CPU 多核算力 (Go)",
+				"CPU Steal (/proc/stat)", "CPU 邻居抢占",
 				"CPU Steal", "CPU 邻居抢占",
 				"OpenSSL AES-256-CBC", "AES-256 加密",
 				"OpenSSL SHA256", "SHA-256 哈希",
+				"Memory Read Bandwidth (sysbench)", "内存顺序读",
+				"Memory Write Bandwidth (sysbench)", "内存顺序写",
 				"Memory Sequential Read (sysbench)", "内存顺序读",
 				"Memory Sequential Write (sysbench)", "内存顺序写",
 				"Memory Random Read Latency (sysbench)", "内存随机访存",
+				"Memory Read Bandwidth (builtin-go)", "内存顺序读 (Go)",
+				"Memory Write Bandwidth (builtin-go)", "内存顺序写 (Go)",
+				"Memory Random Read Latency (builtin-go)", "内存随机访存 (Go)",
+				"Disk 4K Random Read (builtin-go)", "磁盘 4K 随机读 (Go)",
+				"Disk 4K Random Write (builtin-go)", "磁盘 4K 随机写 (Go)",
+				"Disk 1M Sequential Read (builtin-go)", "磁盘 1M 顺序读 (Go)",
+				"Disk 1M Sequential Write (builtin-go)", "磁盘 1M 顺序写 (Go)",
 				"Disk 4K Random Read Q1 (fio)", "磁盘 4K 随机读 Q1",
 				"Disk 4K Random Write Q1 (fio)", "磁盘 4K 随机写 Q1",
 				"Disk 4K Random Read Q32 (fio)", "磁盘 4K 随机读 Q32",
@@ -973,29 +1123,65 @@ func mediaResultCard(r checkup.CheckupReport, width int) string {
 	if r.Media.Result == nil || len(r.Media.Result.Items) == 0 {
 		return sectionStateCard(checkup.SectionMedia, r.Media.SectionState, width)
 	}
-	var lines []string
-	for _, item := range r.Media.Result.Items {
-		if len(lines) >= mediaCardLimit {
-			lines = append(lines, lipgloss.NewStyle().Foreground(t.Muted).
-				Render(i18n.Tf("tui.checkupResults.moreItems", map[string]any{"Count": len(r.Media.Result.Items) - mediaCardLimit})))
+	cw := cardWidth(width)
+	twoCol := cw >= 62
+	cellNameW := 24
+	if twoCol {
+		cellNameW = (cw - 24) / 2
+		if cellNameW > 18 {
+			cellNameW = 18
+		}
+		if cellNameW < 12 {
+			cellNameW = 12
+		}
+	}
+
+	var cells []string
+	items := r.Media.Result.Items
+	limit := mediaCardLimit
+	if twoCol {
+		limit = 36
+	}
+	for idx, item := range items {
+		if idx >= limit {
 			break
 		}
 		name := firstStr(item.Title, item.ID)
-		nameStyled := lipgloss.NewStyle().Foreground(t.Fg).Width(28).Render(truncStr(name, 28))
+		nameStyled := lipgloss.NewStyle().Foreground(t.Fg).Width(cellNameW).Render(truncStr(name, cellNameW))
 		ok := strings.EqualFold(item.Status, "available")
 		status := tuiCellStatus(ok)
 		if item.RawStatus == "Restricted" {
 			status = lipgloss.NewStyle().Foreground(t.Warning).Render("~")
 		}
-		region := lipgloss.NewStyle().Foreground(t.Muted).Render(strings.ToUpper(firstStr(item.Region, "")))
-		lines = append(lines, nameStyled+" "+status+"  "+region)
+		regTxt := strings.ToUpper(firstStr(item.Region, "-"))
+		region := lipgloss.NewStyle().Foreground(t.Muted).Width(4).Render(truncStr(regTxt, 4))
+		cells = append(cells, status+" "+nameStyled+" "+region)
+	}
+
+	var lines []string
+	if twoCol {
+		colW := (cw - 6) / 2
+		for i := 0; i < len(cells); i += 2 {
+			left := lipgloss.NewStyle().Width(colW).Render(cells[i])
+			if i+1 < len(cells) {
+				lines = append(lines, left+"  "+cells[i+1])
+			} else {
+				lines = append(lines, left)
+			}
+		}
+	} else {
+		lines = cells
+	}
+	if len(items) > limit {
+		lines = append(lines, lipgloss.NewStyle().Foreground(t.Muted).
+			Render(i18n.Tf("tui.checkupResults.moreItems", map[string]any{"Count": len(items) - limit})))
 	}
 	return comp.Card{
 		Title:    checkupSectionLabel(checkup.SectionMedia),
 		Subtitle: humanStatusBadgeText(r.Media.Status),
 		Body:     strings.Join(lines, "\n"),
 		Accent:   sectionAccent(checkup.SectionMedia),
-		Width:    cardWidth(width),
+		Width:    cw,
 	}.Render()
 }
 

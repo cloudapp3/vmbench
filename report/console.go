@@ -33,18 +33,24 @@ func WriteConsoleWithOptions(w io.Writer, doc Document, opts ConsoleOptions) err
 	}
 	st := termui.ForWriter(w)
 	if !opts.Compact {
-		line := strings.Repeat("─", 64)
-		if _, err := fmt.Fprintf(w, "%s\n  %s\n%s\n",
-			st.Muted(line),
-			st.Accent(i18n.Tf("report.console.title", map[string]any{"Version": doc.Version})),
-			st.Muted(line),
-		); err != nil {
+		var sysBuf strings.Builder
+		if err := writeSystemLines(&sysBuf, doc); err != nil {
 			return err
 		}
-		if err := writeSystemLines(w, doc); err != nil {
+		rawLines := strings.Split(strings.TrimRight(sysBuf.String(), "\n"), "\n")
+		cardRows := make([]string, 0, len(rawLines))
+		for _, rl := range rawLines {
+			if trimmed := strings.TrimSpace(rl); trimmed != "" {
+				cardRows = append(cardRows, trimmed)
+			}
+		}
+		title := i18n.Tf("report.console.title", map[string]any{"Version": doc.Version})
+		if len(cardRows) == 0 {
+			cardRows = []string{title}
+		}
+		if _, err := fmt.Fprintf(w, "%s\n\n", st.RoundedCard(title, "", cardRows, 68)); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(w, "%s\n\n", st.Muted(line))
 	}
 
 	writeWorkloadTableWithOptions(w, i18n.T("report.console.measured"), doc.Results.Workloads, opts)
@@ -105,7 +111,7 @@ func writeWorkloadTableWithOptions(w io.Writer, title string, entries []Workload
 	if !opts.Compact {
 		_, _ = fmt.Fprintf(w, "  %s\n", st.Bold(title))
 	}
-	_, _ = fmt.Fprint(w, renderWorkloadGridWithOptions(entries, textgrid.StdoutWidth(w), opts.Verbose))
+	_, _ = fmt.Fprint(w, renderWorkloadGridWithStyle(entries, textgrid.StdoutWidth(w), opts.Verbose, st))
 	failed := 0
 	for _, item := range entries {
 		if item.Result == nil || strings.TrimSpace(item.Result.Error) != "" {
@@ -131,6 +137,10 @@ func renderWorkloadGridFor(entries []WorkloadEntry, width int) string {
 }
 
 func renderWorkloadGridWithOptions(entries []WorkloadEntry, width int, verbose bool) string {
+	return renderWorkloadGridWithStyle(entries, width, verbose, termui.Style{})
+}
+
+func renderWorkloadGridWithStyle(entries []WorkloadEntry, width int, verbose bool, st termui.Style) string {
 	if verbose {
 		var omitted []int
 		if width > 0 && width < 110 {
@@ -181,7 +191,7 @@ func renderWorkloadGridWithOptions(entries []WorkloadEntry, width int, verbose b
 			humanWorkloadName(item.Name, zh),
 			formatThroughputHumanRow(item.Result),
 			formatLatency(item.Result),
-			formatHumanAssessment(item.Name, item.Result, zh),
+			formatHumanAssessmentStyled(st, item.Name, item.Result, zh),
 		}, omitted))
 	}
 	return textgrid.Render(headers, rows, 2)
@@ -287,27 +297,30 @@ func formatLatency(result *ResultEntry) string {
 }
 
 func formatHumanAssessment(name string, result *ResultEntry, zh bool) string {
+	return formatHumanAssessmentStyled(termui.Style{}, name, result, zh)
+}
+
+func formatHumanAssessmentStyled(st termui.Style, name string, result *ResultEntry, zh bool) string {
 	if result == nil {
-		return "-"
+		return st.Muted("-")
 	}
 	if strings.TrimSpace(result.Error) != "" {
-		return "ERR: " + strings.TrimSpace(result.Error)
+		return st.Bad("ERR: " + strings.TrimSpace(result.Error))
 	}
 	if tier, ok := termui.AssessWorkload(name, result.ThroughputPerSec, result.ThroughputUnit, zh); ok {
-		dot := "●"
-		switch tier.Tone {
-		case "warn":
-			dot = "◐"
-		case "bad":
-			dot = "○"
+		bar := st.ToneText(tier.Tone, termui.Bar(10, tier.Ratio))
+		dot := st.ToneDot(tier.Tone)
+		lbl := tier.Label
+		if tier.Tone == "warn" || tier.Tone == "bad" {
+			lbl = st.ToneText(tier.Tone, lbl)
 		}
-		return fmt.Sprintf("%s  %s %s", termui.Bar(10, tier.Ratio), dot, tier.Label)
+		return fmt.Sprintf("%s  %s %s", bar, dot, lbl)
 	}
 	detail := strings.TrimSpace(result.Detail)
 	if detail != "" && !termui.IsRawCommandDetail(detail) {
 		return detail
 	}
-	return "● " + i18n.T("report.console.ok")
+	return st.ToneDot("good") + " " + i18n.T("report.console.ok")
 }
 
 func formatDetailVerbose(result *ResultEntry) string {

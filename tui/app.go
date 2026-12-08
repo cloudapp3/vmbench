@@ -132,6 +132,8 @@ type Model struct {
 	checkupShareURL     string
 	checkupDetailView   bool
 	checkupViewSet      bool
+	checkupSecCur       int
+	checkupLiveFeed     []string
 
 	historyStats historyStats
 
@@ -281,7 +283,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, tea.Quit
 		}
-		if m.toolsFetchPending && m.page == pageConfig {
+		if m.toolsFetchPending && (m.page == pageConfig || m.page == pageDashboard) {
 			if msg.String() == "q" || msg.String() == "esc" {
 				if m.toolsFetchCancel != nil {
 					m.toolsFetchCancel()
@@ -352,7 +354,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return startBenchmark(m, msg.opts)
 
 	case toolsEnsuredMsg:
-		if !m.toolsFetchPending || m.toolsFetchSeq != msg.seq || m.page != pageConfig {
+		if !m.toolsFetchPending || m.toolsFetchSeq != msg.seq || (m.page != pageConfig && m.page != pageDashboard) {
 			return m, nil
 		}
 		if m.toolsFetchCancel != nil {
@@ -409,6 +411,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, saveHistoryCmd(msg.report)
 
 	case checkupStartMsg:
+		m.checkupSecCur = 0
 		m.checkupShareConfirm = false
 		m.checkupSharing = false
 		m.checkupShareURL = ""
@@ -538,6 +541,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		if msg.kind == history.KindCheckup && msg.checkup != nil {
+			m.checkupSecCur = 0
 			m.checkupReport = msg.checkup
 			m.reportFrom = m.page
 			m.page = pageCheckupResults
@@ -604,7 +608,7 @@ func renderHeader(m Model) string {
 	}
 	return comp.Header(comp.HeaderInfo{
 		Brand:     " VMBENCH ",
-		Version:   "v" + vmbench.Version,
+		Version:   "v" + strings.TrimPrefix(vmbench.Version, "v"),
 		CPU:       cpu,
 		Cores:     fmt.Sprintf("(%dC/%dT)", m.sysInfo.CPU.PhysicalCores, m.sysInfo.CPU.LogicalCores),
 		Now:       time.Now(),

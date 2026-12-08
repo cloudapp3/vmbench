@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/cloudapp3/vmbench/i18n"
 	"golang.org/x/term"
 )
 
@@ -16,17 +17,25 @@ type Style struct {
 	color bool
 }
 
-// ForWriter returns an adaptive Style for w.
-func ForWriter(w io.Writer) Style {
-	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
-		return Style{color: false}
+// IsTerminal reports whether w is an interactive terminal supporting ANSI redraws.
+func IsTerminal(w io.Writer) bool {
+	if os.Getenv("NO_COLOR") != "" || strings.EqualFold(os.Getenv("TERM"), "dumb") {
+		return false
 	}
 	f, ok := w.(*os.File)
 	if !ok || f == nil {
-		return Style{color: false}
+		return false
 	}
-	return Style{color: term.IsTerminal(int(f.Fd()))}
+	return term.IsTerminal(int(f.Fd()))
 }
+
+// ForWriter returns an adaptive Style for w.
+func ForWriter(w io.Writer) Style {
+	return Style{color: IsTerminal(w)}
+}
+
+// Enabled reports whether ANSI color output is active on this writer.
+func (s Style) Enabled() bool { return s.color }
 
 func (s Style) wrap(code, text string) string {
 	if !s.color || text == "" {
@@ -72,6 +81,109 @@ func (s Style) ToneText(tone, text string) string {
 	default:
 		return text
 	}
+}
+
+// ColorLatencyMs applies semantic latency color-grading on interactive TTYs:
+// <80ms green, 80..159ms amber, >=160ms or packet loss >0.5% red.
+func (s Style) ColorLatencyMs(ms, lossPct float64, text string) string {
+	if !s.color || text == "" || text == "-" {
+		return text
+	}
+	if lossPct > 0.5 || ms >= 160 {
+		return s.Bad(text)
+	}
+	if ms >= 80 {
+		return s.Warn(text)
+	}
+	return s.Good(text)
+}
+
+// SectionBar renders a unified accented section divider across all CLI reports:
+// "\n▸ Section Title ─────────────────────────────────────── rightMeta\n"
+func (s Style) SectionBar(title, rightMeta string, targetWidth int) string {
+	if targetWidth < 44 {
+		targetWidth = 76
+	}
+	if targetWidth > 88 {
+		targetWidth = 88
+	}
+	headPlain := "▸ " + strings.TrimSpace(title) + " "
+	metaPlain := ""
+	if m := strings.TrimSpace(rightMeta); m != "" {
+		metaPlain = " " + m
+	}
+	dashes := targetWidth - i18n.StringWidth(headPlain) - i18n.StringWidth(metaPlain)
+	if dashes < 4 {
+		dashes = 4
+	}
+	line := s.Section("▸ "+strings.TrimSpace(title)) + " " + s.Muted(strings.Repeat("─", dashes))
+	if metaPlain != "" {
+		line += s.Muted(metaPlain)
+	}
+	return "\n" + line + "\n"
+}
+
+// DividerSentinel marks a horizontal rule row ("├─...─┤") inside RoundedCard.
+const DividerSentinel = "---DIVIDER---"
+
+// RoundedCard renders a unified rounded Unicode frame ("╭─ Title ─── Meta ─╮"
+// ... "╰───...─╯") shared by the summary header, sysinfo, hardware run header,
+// and forum share box.
+func (s Style) RoundedCard(title, rightMeta string, rows []string, innerWidth int) string {
+	if innerWidth < 36 {
+		innerWidth = 36
+	}
+	for _, r := range rows {
+		if r == DividerSentinel {
+			continue
+		}
+		if w := i18n.CellWidth(r); w > innerWidth && innerWidth < 88 {
+			if w > 88 {
+				innerWidth = 88
+			} else {
+				innerWidth = w
+			}
+		}
+	}
+
+	titlePart := ""
+	if strings.TrimSpace(title) != "" {
+		titlePart = "─ " + strings.TrimSpace(title) + " "
+	}
+	metaPart := ""
+	if strings.TrimSpace(rightMeta) != "" {
+		metaPart = " " + strings.TrimSpace(rightMeta) + " ─"
+	}
+	dashCount := innerWidth + 2 - i18n.StringWidth(titlePart) - i18n.StringWidth(metaPart)
+	if dashCount < 2 {
+		dashCount = 2
+		metaPart = ""
+		dashCount = innerWidth + 2 - i18n.StringWidth(titlePart)
+		if dashCount < 2 {
+			dashCount = 2
+		}
+	}
+
+	var b strings.Builder
+	topBorder := s.Accent("╭" + titlePart + strings.Repeat("─", dashCount) + metaPart + "╮")
+	b.WriteString(topBorder)
+	b.WriteByte('\n')
+
+	vBar := s.Accent("│")
+	for _, r := range rows {
+		if r == DividerSentinel {
+			b.WriteString(s.Accent("├") + s.Muted(strings.Repeat("─", innerWidth+2)) + s.Accent("┤"))
+			b.WriteByte('\n')
+			continue
+		}
+		padded := i18n.PadStyledCells(r, innerWidth)
+		b.WriteString(vBar + " " + padded + " " + vBar)
+		b.WriteByte('\n')
+	}
+
+	botBorder := s.Accent("╰" + strings.Repeat("─", innerWidth+2) + "╯")
+	b.WriteString(botBorder)
+	return b.String()
 }
 
 // Bar renders a compact n-cell Unicode block bar (e.g. "████████░░").

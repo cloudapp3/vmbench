@@ -15,9 +15,16 @@ type MarkdownOptions struct {
 }
 
 // WriteMarkdown writes a forum-pasteable markdown summary of a checkup run:
-// clean summary box on top, one heading per enabled section, and folded media.
+// concise 5-row Markdown verdict table on top, followed by collapsible
+// `<details>` sections so NodeSeek / GitHub / Discourse posts stay scannable.
 func WriteMarkdown(w io.Writer, report CheckupReport) error {
 	return WriteMarkdownWithOptions(w, report, MarkdownOptions{})
+}
+
+func escapeMarkdownCell(s string) string {
+	clean := strings.ReplaceAll(strings.TrimSpace(s), "|", "·")
+	clean = strings.ReplaceAll(clean, "\n", " ")
+	return clean
 }
 
 func WriteMarkdownWithOptions(w io.Writer, report CheckupReport, opts MarkdownOptions) error {
@@ -31,21 +38,21 @@ func WriteMarkdownWithOptions(w io.Writer, report CheckupReport, opts MarkdownOp
 		return err
 	}
 
-	// Render the clean 5-line plain-language Verdict Summary Box right at the top!
-	if items := BuildVerdictItems(report); len(items) > 0 {
-		if _, err := fmt.Fprintln(w, "```"); err != nil {
+	lang := i18n.Lang()
+	hdr, colDim, colVal := "vmbench Checkup Summary", "Dimension", "Key Verdict"
+	if lang == "zh-CN" {
+		hdr, colDim, colVal = "vmbench 体检摘要", "实测维度", "核心结论"
+	}
+	if _, err := fmt.Fprintf(w, "### %s\n\n| %s | %s |\n| :--- | :--- |\n", hdr, colDim, colVal); err != nil {
+		return err
+	}
+	for _, item := range buildVerdictItems(report, lang, true, opts.MediaFull) {
+		if _, err := fmt.Fprintf(w, "| **%s** | %s |\n", escapeMarkdownCell(item.Label), escapeMarkdownCell(item.Text)); err != nil {
 			return err
 		}
-		if err := writeHumanSummaryCard(w, report); err != nil {
-			return err
-		}
-		if _, err := fmt.Fprint(w, "```\n\n"); err != nil {
-			return err
-		}
-	} else if digest := strings.TrimSpace(OneLineDigest(report)); digest != "" {
-		if _, err := fmt.Fprintf(w, "**%s**\n\n", digest); err != nil {
-			return err
-		}
+	}
+	if _, err := fmt.Fprintln(w); err != nil {
+		return err
 	}
 
 	if report.Hardware.Enabled {
@@ -130,7 +137,15 @@ func WriteMarkdownWithOptions(w io.Writer, report CheckupReport, opts MarkdownOp
 }
 
 func writeMarkdownSection(w io.Writer, id SectionID, body func(io.Writer) error) error {
-	if _, err := fmt.Fprintf(w, "## %s\n\n", i18n.SectionLabel(string(id))); err != nil {
+	label := i18n.SectionLabel(string(id))
+	expandHint := "Expand details"
+	if i18n.Lang() == "zh-CN" {
+		expandHint = "展开详细数据"
+	}
+	if _, err := fmt.Fprintf(w, "<details>\n<summary><strong>%s</strong> (%s)</summary>\n\n", label, expandHint); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "## %s\n\n", label); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintln(w, "```"); err != nil {
@@ -139,7 +154,7 @@ func writeMarkdownSection(w io.Writer, id SectionID, body func(io.Writer) error)
 	if err := body(w); err != nil {
 		return err
 	}
-	_, err := fmt.Fprint(w, "```\n\n")
+	_, err := fmt.Fprint(w, "```\n\n</details>\n\n")
 	return err
 }
 
@@ -229,7 +244,8 @@ func writeMediaFoldBody(w io.Writer, section MediaSection) error {
 			return err
 		}
 		for _, item := range exceptions {
-			line := fmt.Sprintf("  %s [%s] %s", defaultText(item.Title, item.ID), defaultText(item.Region, "-"), mediaItemStatus(item))
+			status := mediaItemStatus(item)
+			line := fmt.Sprintf("  %s [%s] %s", defaultText(item.Title, item.ID), defaultText(item.Region, "other"), status)
 			if msg := strings.TrimSpace(item.Message); msg != "" {
 				line += " " + msg
 			}

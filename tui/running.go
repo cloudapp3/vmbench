@@ -244,6 +244,7 @@ func startCheckup(m Model, opts checkup.Options) (tea.Model, tea.Cmd) {
 	m.checkupEventCh = make(chan checkup.Event, 256)
 	m.checkupSections = newCheckupSections(opts.Sections)
 	m.eventLog = m.eventLog[:0]
+	m.checkupLiveFeed = m.checkupLiveFeed[:0]
 	m.startedAt = time.Now()
 	m.page = pageRunning
 	m.runKind = "checkup"
@@ -276,6 +277,15 @@ func waitForCheckupEvent(ch <-chan checkup.Event) tea.Cmd {
 }
 
 func updateCheckupEvent(m Model, ev checkup.Event) (tea.Model, tea.Cmd) {
+	addFeed := func(line string) {
+		if strings.TrimSpace(line) == "" {
+			return
+		}
+		m.checkupLiveFeed = append(m.checkupLiveFeed, line)
+		if len(m.checkupLiveFeed) > 14 {
+			m.checkupLiveFeed = m.checkupLiveFeed[len(m.checkupLiveFeed)-14:]
+		}
+	}
 	addLog := func(msg string) {
 		m.eventLog = append(m.eventLog, fmt.Sprintf("%s %s", time.Now().Format("15:04:05"), msg))
 		if len(m.eventLog) > 50 {
@@ -309,6 +319,7 @@ func updateCheckupEvent(m Model, ev checkup.Event) (tea.Model, tea.Cmd) {
 		updateSection("done", ev.Message)
 		clearSectionStartedAt(&m, ev.Section)
 		addLog("✓ " + i18n.PadCells(i18n.StatusLabel("done"), 7) + "   " + string(ev.Section) + "  " + ev.Message)
+		addFeed("✓ " + i18n.SectionLabel(string(ev.Section)) + "  " + firstStr(ev.Message, "ok"))
 	case checkup.EventSectionFail:
 		status := strings.ToLower(strings.TrimSpace(ev.Status))
 		marker := "✗"
@@ -324,6 +335,7 @@ func updateCheckupEvent(m Model, ev checkup.Event) (tea.Model, tea.Cmd) {
 		}
 		updateSection(status, ev.Message)
 		addLog(marker + " " + i18n.PadCells(i18n.StatusLabel(status), 7) + "   " + string(ev.Section) + "  " + ev.Message)
+		addFeed(marker + " " + i18n.SectionLabel(string(ev.Section)) + "  " + ev.Message)
 	case checkup.EventSectionSkip:
 		updateSection("skip", "")
 		clearSectionStartedAt(&m, ev.Section)
@@ -333,6 +345,13 @@ func updateCheckupEvent(m Model, ev checkup.Event) (tea.Model, tea.Cmd) {
 		// Unknown kinds (item.* sub-events today, anything new tomorrow)
 		// still land in the event log instead of being dropped.
 		addLog("· " + checkupEventLogLine(ev))
+		if ev.Item != "" {
+			note := i18n.SectionLabel(string(ev.Section)) + " › " + ev.Item
+			if strings.TrimSpace(ev.Message) != "" {
+				note += " (" + strings.TrimSpace(ev.Message) + ")"
+			}
+			addFeed("▸ " + note)
+		}
 	}
 	return m, waitForCheckupEvent(m.checkupEventCh)
 }
@@ -634,34 +653,92 @@ func viewCheckupProgress(m Model) string {
 	}
 	progressLine := comp.ProgressLine(barWidth, ratio, i18n.T("tui.running.overall"), t.Primary) +
 		lipgloss.NewStyle().Foreground(t.Muted).Render(fmt.Sprintf("  %d/%d  ✗%d", done, total, failed))
-	if m.height < 40 {
-		return viewCheckupProgressCompact(m, header, progressLine)
+	if width >= 94 && m.height >= 20 {
+		return viewCheckupProgressCockpit(m, header, progressLine)
 	}
+	return viewCheckupProgressCompact(m, header, progressLine)
+}
 
-	cardW := width - 4
-	if width >= 120 {
-		cardW = (width - 6) / 2
+func viewCheckupProgressCockpit(m Model, header, progressLine string) string {
+	t := theme.Active
+	zh := i18n.Lang() == "zh-CN"
+	leftW := (m.width - 6) / 2
+	if leftW > 52 {
+		leftW = 52
 	}
+	rightW := m.width - leftW - 6
 
-	var cards []string
-	for _, s := range m.checkupSections {
-		cards = append(cards, checkupSectionCard(m, s, cardW))
+	var stageLines []string
+	for _, section := range m.checkupSections {
+		stageLines = append(stageLines, checkupSectionCompactLine(m, section, leftW-4))
 	}
-
-	var grid string
-	if width >= 120 {
-		grid = pairCards(cards, width)
-	} else {
-		grid = strings.Join(cards, "\n")
+	stageTitle := "DAG Stages"
+	if zh {
+		stageTitle = "体检阶段状态树"
 	}
+	leftCard := comp.Card{
+		Title:  stageTitle,
+		Body:   strings.Join(stageLines, "\n"),
+		Accent: t.Primary,
+		Width:  leftW,
+	}.Render()
 
-	parts := []string{header, "", progressLine, "", grid}
-	if log := appendEventLogCard(m, width); log != "" {
-		parts = append(parts, "", log)
+	feedTitle := "Live Probe Telemetry"
+	if zh {
+		feedTitle = "实时实测动态流"
 	}
+	if m.showLog {
+		feedTitle = i18n.T("tui.running.eventLog")
+	}
+	maxFeedRows := len(m.checkupSections)
+	if maxFeedRows < 6 {
+		maxFeedRows = 6
+	}
+	var feedLines []string
+	srcLines := m.checkupLiveFeed
+	if m.showLog || len(srcLines) == 0 {
+		srcLines = m.eventLog
+	}
+	if len(srcLines) > maxFeedRows {
+		srcLines = srcLines[len(srcLines)-maxFeedRows:]
+	}
+	for _, line := range srcLines {
+		style := lipgloss.NewStyle().Foreground(t.Muted)
+		if strings.HasPrefix(line, "✓") {
+			style = lipgloss.NewStyle().Foreground(t.Success)
+		} else if strings.HasPrefix(line, "!") || strings.HasPrefix(line, "✗") {
+			style = lipgloss.NewStyle().Foreground(t.Warning)
+		} else if strings.HasPrefix(line, "▸") {
+			style = lipgloss.NewStyle().Foreground(t.Fg)
+		}
+		feedLines = append(feedLines, style.Render(truncStr(line, rightW-4)))
+	}
+	if len(feedLines) == 0 {
+		waitMsg := "Probing host & network endpoints concurrently..."
+		if zh {
+			waitMsg = "正在并发调度硬件与网络探测任务..."
+		}
+		feedLines = append(feedLines, lipgloss.NewStyle().Foreground(t.Muted).Render(truncStr(waitMsg, rightW-4)))
+	}
+	rightCard := comp.Card{
+		Title:  feedTitle,
+		Body:   strings.Join(feedLines, "\n"),
+		Accent: t.Accent,
+		Width:  rightW,
+	}.Render()
 
-	view := strings.Join(parts, "\n")
-	return viewWithCancelModal(m, view, width)
+	split := lipgloss.JoinHorizontal(lipgloss.Top, leftCard, "  ", rightCard)
+	parts := []string{header, progressLine, "", split}
+	if m.confirm {
+		if m.height < 32 {
+			prompt := lipgloss.NewStyle().Bold(true).Foreground(t.Danger).Render(i18n.T("tui.modal.cancelCheckup")) +
+				lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.T("tui.modal.cancelCheckupCompact"))
+			parts = append(parts, "", prompt)
+			return strings.Join(parts, "\n")
+		}
+		return viewWithCancelModal(m, strings.Join(parts, "\n"), m.width)
+	}
+	return strings.Join(parts, "\n")
 }
 
 func viewCheckupProgressCompact(m Model, header, progressLine string) string {

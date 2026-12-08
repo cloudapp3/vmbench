@@ -60,7 +60,7 @@ const (
 )
 
 var (
-	advPresets        = []string{"full", "quick", "website", "proxy", "mail"}
+	advPresets        = []string{"full", "quick"}
 	advPingScopes     = []string{checkup.PingScopeAll, checkup.PingScopeCore, checkup.PingScopeProvinces}
 	advMediaSets      = []string{"globe", "all", "hk", "tw", "jp", "kr", "na", "eu", "ai"}
 	advIPVersions     = []string{"v4", "v6", "dual"}
@@ -521,20 +521,81 @@ func viewConfig(m Model) string {
 	s := m.config
 	cur := s.currentRow()
 
-	title := lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(i18n.T("tui.config.title"))
-	desc := lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.T("tui.config.description"))
-
-	lines := []string{title, desc, "", configStartRow(m, cur.kind == rowStart), configSeparator(m.width)}
-	for i := range s.sectionIDs {
-		lines = append(lines, configSectionRow(s, i, cur))
+	splitSide := m.width >= 108
+	leftW := m.width
+	rightW := 0
+	if splitSide {
+		rightW = 44
+		if m.width >= 132 {
+			rightW = 50
+		}
+		leftW = m.width - rightW - 4
 	}
-	lines = append(lines, configSeparator(m.width), configAdvancedRow(s, cur))
+
+	title := lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(i18n.T("tui.config.title"))
+	desc := lipgloss.NewStyle().Foreground(t.Muted).Render(truncStr(i18n.T("tui.config.description"), leftW-2))
+
+	lines := []string{title, desc, "", configStartRow(m, cur.kind == rowStart), configSeparator(leftW)}
+	for i := range s.sectionIDs {
+		lines = append(lines, truncStr(configSectionRow(s, i, cur), leftW-1))
+	}
+	lines = append(lines, configSeparator(leftW), truncStr(configAdvancedRow(s, cur), leftW-1))
 	if s.advancedOpen {
 		for j := 0; j < advCount; j++ {
-			lines = append(lines, configAdvSettingRow(s, j, cur))
+			lines = append(lines, truncStr(configAdvSettingRow(s, j, cur), leftW-1))
 		}
 	}
-	return strings.Join(lines, "\n")
+	leftBlock := strings.Join(lines, "\n")
+	if !splitSide {
+		return leftBlock
+	}
+	leftPlaced := lipgloss.NewStyle().Width(leftW).Render(leftBlock)
+	rightBlock := configBlueprintSideCard(m, rightW)
+	return lipgloss.JoinHorizontal(lipgloss.Top, leftPlaced, "  ", rightBlock)
+}
+
+func configBlueprintSideCard(m Model, width int) string {
+	t := theme.Active
+	zh := i18n.Lang() == "zh-CN"
+	s := m.config
+
+	cardTitle := "Execution Blueprint"
+	if zh {
+		cardTitle = "执行拓扑与机器快照"
+	}
+	dur := formatDuration(estimateCheckupDuration(s, m.historyStats))
+	rows := []comp.KV{
+		{Key: pickLocale(zh, "预设方案", "Preset"), Value: s.presetDisplayLabel()},
+		{Key: pickLocale(zh, "预计耗时", "Est. Time"), Value: "~" + dur},
+		{Key: pickLocale(zh, "测速组合", "Speed"), Value: truncStr(s.speedModeLabel(), width-16)},
+		{Key: pickLocale(zh, "延迟覆盖", "Ping"), Value: truncStr(s.pingScopeLabel(), width-16)},
+		{Key: pickLocale(zh, "网络协议", "IP Stack"), Value: strings.ToUpper(s.ipVersion)},
+	}
+	if cpu := strings.TrimSpace(m.sysInfo.CPU.Model); cpu != "" {
+		rows = append(rows, comp.KV{Key: "CPU", Value: truncStr(cpu, width-16)})
+	}
+	if m.netIdent.v4 != nil {
+		rows = append(rows, comp.KV{Key: "IPv4", Value: truncStr(publicIdentityValue(m.netIdent.v4), width-16)})
+	}
+
+	footer := "[p] Preset  [c] CN Speed  [g] Global  [d] Ping"
+	if zh {
+		footer = "[p] 预设  [c] 三网测速  [g] 国际  [d] 延迟"
+	}
+	return comp.Card{
+		Title:  cardTitle,
+		Body:   comp.KVGrid(width-4, rows),
+		Footer: truncStr(footer, width-4),
+		Accent: t.Accent,
+		Width:  width,
+	}.Render()
+}
+
+func pickLocale(zh bool, z, e string) string {
+	if zh {
+		return z
+	}
+	return e
 }
 
 func configFocusedLine(m Model) (int, bool) {

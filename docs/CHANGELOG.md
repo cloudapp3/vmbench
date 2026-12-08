@@ -1,5 +1,14 @@
 # VMBench Changelog
 
+## v0.19.0（2026-12-08）
+
+- `vmbench run` 默认做九项完整体检并保存本地历史。`run -q` 运行含硬件和流媒体解锁的快速体检。脚本可用 `--only hardware` 固定为硬件测试，用 `--no-history` 关闭保存。
+- CLI 简化入口，移除 `list`、`score`、`nodes`、`tools`、`serve-share` 和 `history add`。保留 `score`、`nodecatalog` 等 Go 包、自动工具下载以及独立的 `vmbench-hub`。此前已隐藏客户端报告对比。
+- 随测分享增加 VPSHub Bench 实时会话、`--tag` 机型标签、双语报告和长图回执。CLI 输出 NodeSeek Markdown 与 HostLoc BBCode，并支持 OSC 52 复制。
+- 论坛 Markdown 在顶部呈现体检摘要，原始分项表默认折叠。
+- 交互终端实时刷新体检进度，TUI 增加分栏布局，HTML 和网页报告支持明暗主题。
+- 升级到 Go 1.26.11，更新 Brotli 和 Zstandard 压缩依赖以修复安全问题。
+
 ## v0.18.0（2026-12-07）
 
 ### 客户端入口调整

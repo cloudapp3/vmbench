@@ -19,16 +19,17 @@ const (
 
 // Options controls vmbench execution.
 type Options struct {
-	DiskPath         string
-	TraceTarget      string
-	Timeout          time.Duration
-	Iterations       int
-	Filter           string
-	OnEvent          EventHandler
-	Engine           string   // "external"; legacy "native"/"full" values are treated as external
-	HardwareTools    []string // external hardware tool IDs
-	GeekbenchVersion string   // optional "4", "5", or "6"
-	explicitTools    bool
+	DiskPath             string
+	TraceTarget          string
+	Timeout              time.Duration
+	Iterations           int
+	Filter               string
+	OnEvent              EventHandler
+	Engine               string   // "external"; legacy "native"/"full" values are treated as external
+	HardwareTools        []string // external hardware tool IDs
+	GeekbenchVersion     string   // optional "4", "5", or "6"
+	AllowBuiltinFallback bool     // substitute pure-Go builtin workloads when default sysbench/fio are absent
+	explicitTools        bool
 	// Redact masks the machine's public IP addresses in the run report. The
 	// zero value means redact.Default: reports are redacted unless the caller
 	// explicitly opts out with redact.ModeNone.
@@ -70,7 +71,7 @@ func prepareOptions(opts Options) (Options, string, []string) {
 			emitEvent(norm, Event{Kind: EventBenchLog, Message: warnings[len(warnings)-1]})
 		}
 	}
-	norm.explicitTools = len(opts.HardwareTools) > 0
+	norm.explicitTools = len(opts.HardwareTools) > 0 && !opts.AllowBuiltinFallback
 	norm.HardwareTools = catalog.StandardizeHardwareTools(norm.HardwareTools)
 	if len(norm.HardwareTools) == 0 && len(opts.HardwareTools) == 0 {
 		norm.HardwareTools = catalog.DefaultHardwareTools()

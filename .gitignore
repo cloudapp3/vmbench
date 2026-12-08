@@ -49,3 +49,10 @@ AGENTS.md
 # Private test publication workflow; keep deployment details out of releases.
 /scripts/deploy_test.sh
 /scripts/publish_test_back.sh
+/front_depoly.sh
+
+# Local build output, smoke reports and handoff attachments.
+/.build-deploy/
+/tmp-smoke-front/
+/docs/inbox/
+/docs/rust-port.md

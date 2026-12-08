@@ -28,6 +28,10 @@ func BuildVerdictItems(report CheckupReport) []VerdictItem {
 
 // BuildVerdictItemsForLanguage renders the summary without changing the process locale.
 func BuildVerdictItemsForLanguage(report CheckupReport, lang string) []VerdictItem {
+	return buildVerdictItems(report, lang, false, true)
+}
+
+func buildVerdictItems(report CheckupReport, lang string, includeMissing bool, mediaBadges bool) []VerdictItem {
 	zh := lang == "zh-CN"
 	pick := func(z, e string) string {
 		if zh {
@@ -37,50 +41,33 @@ func BuildVerdictItemsForLanguage(report CheckupReport, lang string) []VerdictIt
 	}
 
 	var items []VerdictItem
-
-	// 1. Host Specs (机型配置)
-	if specLine := buildHostSpecVerdict(report, zh); specLine != "" {
-		items = append(items, VerdictItem{
-			Label: pick("机型配置", "Host Specs"),
-			Tone:  "neutral",
-			Text:  specLine,
-		})
+	add := func(label, text, tone string) {
+		if text == "" {
+			if !includeMissing {
+				return
+			}
+			text = pick("本次无可用数据", "No data in this run")
+			tone = "neutral"
+		}
+		items = append(items, VerdictItem{Label: label, Tone: tone, Text: text})
 	}
 
-	// 2. Oversell & Host Health (超售体检)
-	if oversellLine, tone := buildOversellVerdict(report, zh); oversellLine != "" {
-		items = append(items, VerdictItem{
-			Label: pick("超售体检", "Host Health"),
-			Tone:  tone,
-			Text:  oversellLine,
-		})
+	add(pick("机型配置", "Host Specs"), buildHostSpecVerdict(report, zh), "neutral")
+	if report.Hardware.Enabled {
+		hwText, hwTone := buildHardwareVerdict(report, zh)
+		add(pick("硬件跑分", "Benchmarks"), hwText, hwTone)
 	}
-
-	// 3. Network & IP Profile (网络底细)
-	if netLine, tone := buildNetworkProfileVerdict(report, zh); netLine != "" {
-		items = append(items, VerdictItem{
-			Label: pick("网络底细", "IP Profile"),
-			Tone:  tone,
-			Text:  netLine,
-		})
-	}
-
-	// 4. China Return Route & 31-Province Latency (回程线路)
-	if routeLine, tone := buildReturnRouteVerdict(report, zh); routeLine != "" {
-		items = append(items, VerdictItem{
-			Label: pick("回程线路", "CN Return"),
-			Tone:  tone,
-			Text:  routeLine,
-		})
-	}
-
-	// 5. Speed, Risk, Mail & Unlock Highlights (综合表现)
-	if hiLine, tone := buildHighlightsVerdict(report, zh); hiLine != "" {
-		items = append(items, VerdictItem{
-			Label: pick("综合表现", "Highlights"),
-			Tone:  tone,
-			Text:  hiLine,
-		})
+	oversell, tone := buildOversellVerdict(report, zh)
+	add(pick("超售体检", "Host Health"), oversell, tone)
+	network, tone := buildNetworkProfileVerdict(report, zh)
+	add(pick("网络底细", "IP Profile"), network, tone)
+	route, tone := buildReturnRouteVerdict(report, zh)
+	add(pick("回程线路", "CN Return"), route, tone)
+	highlights, tone := buildHighlightsVerdict(report, zh)
+	add(pick("综合表现", "Highlights"), highlights, tone)
+	if report.Media.Enabled {
+		mediaText, mediaTone := buildMediaVerdict(report, zh, mediaBadges)
+		add(pick("解锁表现", "Media & AI"), mediaText, mediaTone)
 	}
 
 	return items
@@ -500,19 +487,169 @@ func buildHighlightsVerdict(report CheckupReport, zh bool) (string, string) {
 		}
 	}
 
-	if report.Media.Enabled && report.Media.Result != nil {
-		avail := report.Media.Result.Summary.Available
-		total := len(report.Media.Result.Items)
-		if total > 0 {
-			if zh {
-				parts = append(parts, fmt.Sprintf("流媒体解锁 %d/%d", avail, total))
-			} else {
-				parts = append(parts, fmt.Sprintf("Unlock %d/%d", avail, total))
+	return strings.Join(parts, " · "), tone
+}
+
+func buildHardwareVerdict(report CheckupReport, zh bool) (string, string) {
+	if !report.Hardware.Enabled || report.Hardware.Report == nil {
+		return "", ""
+	}
+	workloads := report.Hardware.Report.Results.Workloads
+	if len(workloads) == 0 {
+		return "", ""
+	}
+	tone := "good"
+	var parts []string
+
+	findMetric := func(match func(lower string) bool) (string, string, float64, string) {
+		for _, w := range workloads {
+			if w.Result == nil || w.Result.Error != "" || w.Result.ThroughputPerSec <= 0 {
+				continue
 			}
+			if match(strings.ToLower(w.Name)) {
+				thr := termui.FormatThroughputHuman(w.Result.ThroughputPerSec, w.Result.ThroughputUnit)
+				if thr != "" && thr != "-" {
+					return w.Name, thr, w.Result.ThroughputPerSec, w.Result.ThroughputUnit
+				}
+			}
+		}
+		return "", "", 0, ""
+	}
+
+	if wName, thr, val, unit := findMetric(func(l string) bool { return strings.Contains(l, "single-core") }); thr != "" {
+		label := "1C " + thr
+		if zh {
+			label = "单核 " + thr
+		}
+		if tier, ok := termui.AssessWorkload(wName, val, unit, zh); ok && tier.Label != "" {
+			label += " (" + tier.Label + ")"
+			if tier.Tone == "bad" {
+				tone = "warn"
+			}
+		}
+		parts = append(parts, label)
+	}
+	if report.System.CPU.LogicalCores > 1 {
+		if _, thr, _, _ := findMetric(func(l string) bool { return strings.Contains(l, "multi-core") }); thr != "" {
+			if zh {
+				parts = append(parts, "多核 "+thr)
+			} else {
+				parts = append(parts, "MC "+thr)
+			}
+		}
+	}
+	if _, thr, _, _ := findMetric(func(l string) bool {
+		return strings.Contains(l, "memory") && strings.Contains(l, "read") && !strings.Contains(l, "random")
+	}); thr != "" {
+		if zh {
+			parts = append(parts, "内存 "+thr)
+		} else {
+			parts = append(parts, "Mem "+thr)
+		}
+	}
+	_, diskThr, _, _ := findMetric(func(l string) bool { return strings.Contains(l, "disk 4k random read q1") })
+	if diskThr == "" {
+		_, diskThr, _, _ = findMetric(func(l string) bool { return strings.Contains(l, "disk 4k random read") })
+	}
+	if diskThr != "" {
+		if zh {
+			parts = append(parts, "4K读 "+diskThr)
+		} else {
+			parts = append(parts, "4K "+diskThr)
+		}
+	} else if _, seqThr, _, _ := findMetric(func(l string) bool {
+		return strings.Contains(l, "disk 1m sequential write") || strings.Contains(l, "disk write")
+	}); seqThr != "" {
+		if zh {
+			parts = append(parts, "顺序写 "+seqThr)
+		} else {
+			parts = append(parts, "SeqW "+seqThr)
 		}
 	}
 
 	return strings.Join(parts, " · "), tone
+}
+
+func buildMediaVerdict(report CheckupReport, zh bool, withBadges bool) (string, string) {
+	if !report.Media.Enabled || report.Media.Result == nil || len(report.Media.Result.Items) == 0 {
+		return "", ""
+	}
+	items := report.Media.Result.Items
+	avail := report.Media.Result.Summary.Available
+	total := len(items)
+
+	tone := "good"
+	if avail == 0 {
+		tone = "bad"
+	} else if avail*2 < total {
+		tone = "warn"
+	}
+
+	priority := []string{"netflix", "youtube", "disney", "chatgpt", "claude", "gemini", "tiktok", "spotify"}
+	var picked []MediaServiceResult
+	used := make(map[int]bool, 4)
+	for _, kw := range priority {
+		if len(picked) >= 4 {
+			break
+		}
+		for idx, it := range items {
+			if used[idx] {
+				continue
+			}
+			key := strings.ToLower(it.ID + " " + it.Title)
+			if strings.Contains(key, kw) {
+				picked = append(picked, it)
+				used[idx] = true
+				break
+			}
+		}
+	}
+	for idx, it := range items {
+		if len(picked) >= 4 {
+			break
+		}
+		if !used[idx] {
+			picked = append(picked, it)
+			used[idx] = true
+		}
+	}
+
+	var badges []string
+	for _, it := range picked {
+		name := strings.TrimSpace(it.Title)
+		if name == "" {
+			name = it.ID
+		}
+		name = strings.NewReplacer(" YouTube Premium", "YouTube", "YouTube Premium", "YouTube", "OpenAI ChatGPT", "ChatGPT").Replace(name)
+		reg := strings.ToUpper(strings.TrimSpace(it.Region))
+		switch {
+		case it.RawStatus == "Restricted":
+			if reg != "" {
+				badges = append(badges, fmt.Sprintf("~%s[%s]", name, reg))
+			} else {
+				badges = append(badges, "~"+name)
+			}
+		case strings.EqualFold(it.Status, "available"):
+			if reg != "" {
+				badges = append(badges, fmt.Sprintf("✓%s[%s]", name, reg))
+			} else {
+				badges = append(badges, "✓"+name)
+			}
+		case strings.EqualFold(it.Status, "blocked"):
+			badges = append(badges, "✗"+name)
+		default:
+			badges = append(badges, "?"+name)
+		}
+	}
+
+	head := fmt.Sprintf("Unlocked %d/%d", avail, total)
+	if zh {
+		head = fmt.Sprintf("解锁 %d/%d", avail, total)
+	}
+	if withBadges && len(badges) > 0 {
+		return head + " · " + strings.Join(badges, " "), tone
+	}
+	return head, tone
 }
 
 func humanizeScamScore(raw string, zh bool) string {
@@ -529,8 +666,8 @@ func humanizeScamScore(raw string, zh bool) string {
 	return r.Replace(raw)
 }
 
-// writeHumanSummaryCard renders a clean Unicode rounded box summarizing the
-// checkup's key takeaways in plain human language.
+// writeHumanSummaryCard renders an 84-column screenshot-proportioned rounded
+// Bento summary card separating host/hardware health from network/routing verdicts.
 func writeHumanSummaryCard(w io.Writer, report CheckupReport) error {
 	items := BuildVerdictItems(report)
 	if len(items) == 0 {
@@ -543,63 +680,66 @@ func writeHumanSummaryCard(w io.Writer, report CheckupReport) error {
 		title = "vmbench 体检摘要"
 	}
 
-	// Calculate inner content width (min 66, max 86 cells)
-	innerW := 68
+	var metaParts []string
+	if v := strings.TrimSpace(report.App.Version); v != "" && !strings.EqualFold(v, "unknown") {
+		metaParts = append(metaParts, v)
+	}
+	if report.DurationMS > 0 {
+		metaParts = append(metaParts, fmt.Sprintf("%.1fs", float64(report.DurationMS)/1000.0))
+	}
+	rightMeta := strings.Join(metaParts, " · ")
+
+	// Golden screenshot inner width: 76..86 cells on standard terminals, adaptive on narrow TTYs.
+	innerW := 76
 	for _, it := range items {
-		lineW := 11 + 2 + i18n.StringWidth(it.Text)
+		lineW := 13 + i18n.StringWidth(it.Text)
 		if lineW > innerW {
 			innerW = lineW
 		}
 	}
-	if innerW > 88 {
-		innerW = 88
+	if innerW > 86 {
+		innerW = 86
 	}
 	if width := textgrid.StdoutWidth(w); width >= 36 && width < innerW+4 {
 		innerW = width - 4
 	}
 
-	titlePart := "─ " + title + " "
-	dashCount := innerW + 2 - i18n.StringWidth(titlePart)
-	if dashCount < 2 {
-		dashCount = 2
+	isHostLabel := func(lbl string) bool {
+		return lbl == "机型配置" || lbl == "硬件跑分" || lbl == "超售体检" ||
+			lbl == "Host Specs" || lbl == "Benchmarks" || lbl == "Host Health"
 	}
-	topBorder := "╭" + titlePart + strings.Repeat("─", dashCount) + "╮"
-	botBorder := "╰" + strings.Repeat("─", innerW+2) + "╯"
 
-	if _, err := fmt.Fprintln(w, st.Accent(topBorder)); err != nil {
-		return err
+	var rows []string
+	textBudget := innerW - 13
+	if textBudget < 16 {
+		textBudget = 16
 	}
+	insertedDivider := false
+	seenHost := false
 	for _, it := range items {
+		if isHostLabel(it.Label) {
+			seenHost = true
+		} else if seenHost && !insertedDivider {
+			rows = append(rows, termui.DividerSentinel)
+			insertedDivider = true
+		}
+
 		dot := "  "
 		if it.Tone != "neutral" && it.Tone != "" {
 			dot = st.ToneDot(it.Tone) + " "
 		}
-		labelCell := i18n.PadCells(it.Label, 10)
-		textBudget := innerW - 12
+		labelCell := i18n.PadCells(it.Label, 11)
 		textRaw := it.Text
 		if i18n.StringWidth(textRaw) > textBudget {
-			textRaw = i18n.TruncateStyled(textRaw, textBudget)
-		}
-		padRight := textBudget - i18n.StringWidth(textRaw)
-		if padRight < 0 {
-			padRight = 0
+			textRaw = i18n.TruncateCells(textRaw, textBudget)
 		}
 		coloredText := textRaw
 		if it.Tone == "bad" || it.Tone == "warn" {
 			coloredText = st.ToneText(it.Tone, textRaw)
 		}
-		row := fmt.Sprintf("%s %s%s%s%s %s",
-			st.Accent("│"),
-			st.Bold(labelCell),
-			dot,
-			coloredText,
-			strings.Repeat(" ", padRight),
-			st.Accent("│"),
-		)
-		if _, err := fmt.Fprintln(w, row); err != nil {
-			return err
-		}
+		rows = append(rows, st.Bold(labelCell)+dot+coloredText)
 	}
-	_, err := fmt.Fprintln(w, st.Accent(botBorder))
+
+	_, err := fmt.Fprintln(w, st.RoundedCard(title, rightMeta, rows, innerW))
 	return err
 }

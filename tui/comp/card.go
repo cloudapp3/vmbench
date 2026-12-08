@@ -24,8 +24,10 @@ func (c Card) Render() string {
 	}
 
 	border := t.Border
+	ruleColor := t.Subtle
 	if c.Focused {
 		border = t.BorderFocus
+		ruleColor = accent
 	}
 
 	innerWidth := c.Width - 4
@@ -53,8 +55,8 @@ func (c Card) Render() string {
 	if headerLine != "" {
 		parts = append(parts, headerLine)
 		band := lipgloss.NewStyle().
-			Foreground(accent).
-			Render(repeatRune('▔', innerWidth))
+			Foreground(ruleColor).
+			Render(repeatRune('─', innerWidth))
 		parts = append(parts, band)
 	}
 	parts = append(parts, body)

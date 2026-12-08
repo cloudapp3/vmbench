@@ -10,8 +10,8 @@ import (
 	"github.com/cloudapp3/vmbench/sysinfo"
 )
 
-func TestRunRejectsRemovedECSDiffCommands(t *testing.T) {
-	for _, command := range []string{"ecs-diff", "ecs-compare"} {
+func TestRunRejectsRemovedLegacyAndInternalCommands(t *testing.T) {
+	for _, command := range []string{"ecs-diff", "ecs-compare", "suite", "list", "nodes", "tools", "score", "serve-share"} {
 		if code := run([]string{command}); code != 2 {
 			t.Fatalf("run(%q) = %d, want unknown command exit 2", command, code)
 		}
@@ -19,8 +19,10 @@ func TestRunRejectsRemovedECSDiffCommands(t *testing.T) {
 
 	var output bytes.Buffer
 	printUsage(&output)
-	if strings.Contains(output.String(), "ecs-diff") || strings.Contains(output.String(), "ecs-compare") {
-		t.Fatalf("usage still advertises removed ECS command:\n%s", output.String())
+	for _, removed := range []string{"ecs-diff", "ecs-compare", "serve-share", "nodes", "tools", "score", "vmbench list", "vmbench tui", "vmbench mcp", "vmbench checkup"} {
+		if strings.Contains(output.String(), removed) {
+			t.Fatalf("usage still advertises removed/hidden command %q:\n%s", removed, output.String())
+		}
 	}
 }
 
@@ -64,30 +66,17 @@ func TestCompareSurfacesHiddenWhileFeatureCompareOff(t *testing.T) {
 	}
 }
 
-func TestRemovedRunSuiteCommandsReportMigration(t *testing.T) {
-	// "run" and "suite" are the removed pre-v0.8.0 subcommand names.
-	for _, command := range []string{"run", "suite"} {
-		output, code := captureStderr(t, func() int { return run([]string{command}) })
-		if code != 2 {
-			t.Fatalf("run(%q) = %d, want migration exit 2", command, code)
-		}
-		for _, want := range []string{"v0.8.0", "vmbench --help"} {
-			if !strings.Contains(output, want) {
-				t.Errorf("run(%q) stderr missing %q:\n%s", command, want, output)
-			}
-		}
-	}
-}
-
 func TestRunRejectsInvalidBenchmarkArguments(t *testing.T) {
 	tests := [][]string{
-		{"--iterations", "0"},
-		{"--iterations", "10"},
-		{"--filter", "["},
-		{"--mode", "parallel"},
-		{"--scope", "internet"},
-		{"--hardware-tool", "openssl,unknown"},
-		{"--history-tag", "missing-save-flag"},
+		{"run", "--iterations", "0"},
+		{"run", "--iterations", "10"},
+		{"run", "--filter", "["},
+		{"run", "--mode", "parallel"},
+		{"run", "--scope", "internet"},
+		{"run", "--hardware-tool", "openssl,unknown"},
+		{"run", "--no-history", "--save-history"},
+		{"run", "-q", "--preset", "full"},
+		{"run", "-4", "-6"},
 		{"--json", "out.json", "stray-positional"},
 		{"--only", "hardware", "--speed-provider", "cloudflare,unknown"},
 	}
@@ -116,8 +105,6 @@ func TestRedactFlagValidation(t *testing.T) {
 	if code := run([]string{"--redact", "bogus"}); code != 2 {
 		t.Fatalf("run(--redact bogus) = %d, want 2", code)
 	}
-	// --redact none passes its own check and prints the share warning before
-	// the later --only failure aborts the run.
 	output, code := captureStderr(t, func() int { return run([]string{"--redact", "none", "--only", "unknown"}) })
 	if code != 2 {
 		t.Fatalf("run(--redact none --only unknown) = %d, want 2", code)
@@ -125,7 +112,6 @@ func TestRedactFlagValidation(t *testing.T) {
 	if !strings.Contains(output, "--redact none keeps real public IPs") {
 		t.Errorf("stderr missing the none notice:\n%s", output)
 	}
-	// Mode values are case-insensitive.
 	output, code = captureStderr(t, func() int { return run([]string{"--redact", "IPS", "--only", "unknown"}) })
 	if code != 2 {
 		t.Fatalf("run(--redact IPS --only unknown) = %d, want 2", code)
@@ -146,11 +132,9 @@ func TestInvalidSectionNameResolvesAliases(t *testing.T) {
 	}
 }
 
-func TestSectionAliasesAcceptedThroughRootFlags(t *testing.T) {
-	// The revision mismatch is intentional: it proves the alias resolves and
-	// the run reaches catalog preflight instead of failing section parsing.
+func TestSectionAliasesAcceptedThroughRunAndRootFlags(t *testing.T) {
 	for _, only := range []string{"network", "latency", "traceroute"} {
-		args := []string{"--only", only, "--node-revision", "missing-revision"}
+		args := []string{"run", "--only", only, "--node-revision", "missing-revision"}
 		if code := run(args); code != 2 {
 			t.Fatalf("run(%v) = %d, want catalog preflight exit 2", args, code)
 		}
@@ -158,16 +142,15 @@ func TestSectionAliasesAcceptedThroughRootFlags(t *testing.T) {
 }
 
 func TestRunIperfWithoutHostExitsPartialFailure(t *testing.T) {
-	// Exit 3: the checkup report is written and usable, but the section
-	// failed (no --iperf-host); 1 is reserved for no usable report.
-	if code := run([]string{"--only", "speed", "--speed-provider", "iperf3"}); code != 3 {
+	t.Setenv("VMBENCH_HISTORY_DIR", t.TempDir())
+	if code := run([]string{"run", "--only", "speed", "--speed-provider", "iperf3", "--quiet"}); code != 3 {
 		t.Fatalf("run(iperf3 without host) = %d, want 3", code)
 	}
 }
 
 func TestRunRejectsPinnedCatalogMismatchBeforeNetworkExecution(t *testing.T) {
 	tests := [][]string{
-		{"--only", "ping", "--node-revision", "missing-revision"},
+		{"run", "--only", "ping", "--node-revision", "missing-revision"},
 	}
 	for _, args := range tests {
 		if code := run(args); code != 2 {
@@ -177,11 +160,9 @@ func TestRunRejectsPinnedCatalogMismatchBeforeNetworkExecution(t *testing.T) {
 }
 
 func TestAcceptsExpandedRoutePresetsWithoutStartingNetwork(t *testing.T) {
-	// The revision mismatch is intentional: it proves every new preset passes
-	// parsing and reaches catalog preflight without executing probes.
 	if code := run([]string{
-		"--only", "route", "--route-presets", "cd,cernet,cstnet",
-		"--ip-version", "dual", "--node-revision", "missing-revision",
+		"run", "--only", "route", "--route-presets", "cd,cernet,cstnet",
+		"--dual", "--node-revision", "missing-revision",
 	}); code != 2 {
 		t.Fatalf("expanded route preset preflight code = %d, want 2", code)
 	}
@@ -216,16 +197,15 @@ func TestWriteSysinfoConsoleOmitsUnknownMemoryAndDMI(t *testing.T) {
 	writeSysinfoConsole(&out, sysinfo.SystemInfo{}, nil)
 	text := out.String()
 	for _, banned := range []string{"MT/s", "×", i18n.T("cli.sysinfo.dmi")} {
-		if strings.Contains(text, banned) {
-			t.Fatalf("sysinfo console must omit unknown DMI/memory evidence, found %q:\n%s", banned, text)
+		if !strings.Contains(text, banned) {
+			continue
 		}
+		t.Fatalf("sysinfo console must omit unknown DMI/memory evidence, found %q:\n%s", banned, text)
 	}
 }
 
 func TestAutoSwapFlagParses(t *testing.T) {
-	// The revision mismatch is intentional: it proves --auto-swap parses and
-	// the run reaches catalog preflight without executing probes.
-	if code := run([]string{"--only", "ping", "--auto-swap", "--node-revision", "missing-revision"}); code != 2 {
+	if code := run([]string{"run", "--only", "ping", "--auto-swap", "--node-revision", "missing-revision"}); code != 2 {
 		t.Fatalf("run(--auto-swap) = %d, want catalog preflight exit 2", code)
 	}
 }

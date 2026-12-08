@@ -4,13 +4,13 @@
 other = "完整体检"
 
 [checkup.preset.full.description]
-other = "TUI 默认全选的等价物: 九个 section 全部执行。"
+other = "全量 9 项体检: 硬件、原生IP、三网回程、31省延迟、测速、IP质量、连通性、邮局端口与流媒体解锁。"
 
 [checkup.preset.quick.name]
 other = "快速 VPS"
 
 [checkup.preset.quick.description]
-other = "类 YABS 快速测试: 硬件、网络身份、测速与 IP 质量。"
+other = "快速全能体检: 硬件、网络身份、测速、IP 质量与流媒体解锁。"
 
 [checkup.preset.website.name]
 other = "网站托管"

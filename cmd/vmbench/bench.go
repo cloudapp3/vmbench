@@ -27,11 +27,15 @@ import (
 	"github.com/cloudapp3/vmbench/tui"
 )
 
-// benchmarkFlags carries every root-level benchmark flag. The flag set is the
-// union of the former `run` and `checkup` subcommands (merged in v0.8.0): with
-// no preset/only/skip selection the command runs the hardware benchmark only
-// and produces a run report; any wider selection runs the composite checkup.
+// benchmarkFlags carries the CLI benchmark flags for `vmbench run [flags]`
+// (and root `vmbench [flags]`). By default `vmbench run` executes the full
+// 9-section checkup (including hardware and streaming unlock) and saves the
+// completed report to local history automatically.
 type benchmarkFlags struct {
+	quick           bool
+	ipv4Only        bool
+	ipv6Only        bool
+	dualStack       bool
 	iterations      int
 	iterationsSet   bool
 	filter          string
@@ -41,6 +45,7 @@ type benchmarkFlags struct {
 	jsonLegacyFlag  string
 	htmlOut         string
 	markdownOut     string
+	mdShort         string
 	preset          string
 	routePreset     string
 	pingScope       string
@@ -51,13 +56,18 @@ type benchmarkFlags struct {
 	only            string
 	skip            string
 	ipVersion       string
+	ipVersionSet    bool
 	mediaSet        string
 	ipSource        string
 	redact          string
 	share           bool
 	shareProvider   string
 	shareEndpoint   string
+	shareTag        string
+	sessionToken    string
 	saveHistory     bool
+	saveHistorySet  bool
+	noHistory       bool
 	historyTag      string
 	catalogSource   string
 	catalogRevision string
@@ -79,12 +89,15 @@ func newBenchmarkFlags() *benchmarkFlags {
 	}
 }
 
-// newBenchmarkFlagSet registers the shared benchmark flags once, for both the
-// root invocation and the root help text.
 func newBenchmarkFlagSet(bf *benchmarkFlags) *flag.FlagSet {
-	fs := flag.NewFlagSet("vmbench", flag.ContinueOnError)
+	fs := flag.NewFlagSet("vmbench run", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	registerLangFlag(fs)
+	fs.BoolVar(&bf.quick, "q", false, "fast checkup (hardware + network + speed + IP quality + streaming)")
+	fs.BoolVar(&bf.quick, "quick", false, "fast checkup (hardware + network + speed + IP quality + streaming)")
+	fs.BoolVar(&bf.ipv4Only, "4", false, "IPv4 only")
+	fs.BoolVar(&bf.ipv6Only, "6", false, "IPv6 only")
+	fs.BoolVar(&bf.dualStack, "dual", false, "dual-stack IPv4 + IPv6")
 	fs.IntVar(&bf.iterations, "iterations", 1, i18n.T("cli.flag.iterations"))
 	fs.StringVar(&bf.filter, "filter", "", i18n.T("cli.flag.filter"))
 	fs.StringVar(&bf.diskPath, "disk-path", "", i18n.T("cli.flag.diskPath"))
@@ -93,6 +106,7 @@ func newBenchmarkFlagSet(bf *benchmarkFlags) *flag.FlagSet {
 	fs.StringVar(&bf.jsonLegacyFlag, "json", "", i18n.T("cli.flag.jsonLegacy"))
 	fs.StringVar(&bf.htmlOut, "html", "", i18n.T("cli.flag.html"))
 	fs.StringVar(&bf.markdownOut, "markdown", "", i18n.T("cli.flag.markdown"))
+	fs.StringVar(&bf.mdShort, "md", "", i18n.T("cli.flag.markdown"))
 	fs.StringVar(&bf.preset, "preset", "", i18n.T("cli.flag.preset"))
 	fs.StringVar(&bf.routePreset, "route-presets", "", i18n.T("cli.flag.routePresets"))
 	fs.StringVar(&bf.pingScope, "ping-scope", "", i18n.T("cli.flag.pingScope"))
@@ -109,7 +123,9 @@ func newBenchmarkFlagSet(bf *benchmarkFlags) *flag.FlagSet {
 	fs.BoolVar(&bf.share, "share", false, i18n.T("cli.flag.benchShare"))
 	fs.StringVar(&bf.shareProvider, "share-provider", bf.shareProvider, i18n.T("cli.flag.shareProvider"))
 	fs.StringVar(&bf.shareEndpoint, "share-endpoint", "", i18n.T("cli.flag.shareEndpoint"))
-	fs.BoolVar(&bf.saveHistory, "save-history", false, i18n.T("cli.flag.saveHistory"))
+	fs.StringVar(&bf.shareTag, "tag", "", i18n.T("cli.flag.tag"))
+	fs.BoolVar(&bf.saveHistory, "save-history", true, i18n.T("cli.flag.saveHistory"))
+	fs.BoolVar(&bf.noHistory, "no-history", false, "do not save report to local history")
 	fs.StringVar(&bf.historyTag, "history-tag", "", i18n.T("cli.flag.historyTag"))
 	fs.BoolVar(&bf.quiet, "quiet", false, i18n.T("cli.flag.quiet"))
 	fs.BoolVar(&bf.verbose, "verbose", false, i18n.T("cli.flag.verbose"))
@@ -124,8 +140,6 @@ func newBenchmarkFlagSet(bf *benchmarkFlags) *flag.FlagSet {
 	return fs
 }
 
-// durationValue parses the --timeout flag with a friendlier error than the
-// stock duration flag's bare "parse error", spelling out the expected format.
 type durationValue struct{ d *time.Duration }
 
 func (v durationValue) String() string {
@@ -147,9 +161,14 @@ func (v durationValue) Set(s string) error {
 	return nil
 }
 
-// resolveJSONOutput applies the --json-out flag plus the deprecated --json
-// PATH spelling (kept working with a notice; subcommands use boolean --json).
-func (bf *benchmarkFlags) resolveJSONOutput() int {
+func (bf *benchmarkFlags) resolveOutputAliases() int {
+	if bf.mdShort != "" {
+		if bf.markdownOut != "" && bf.markdownOut != bf.mdShort {
+			fmt.Fprintln(os.Stderr, "error: --md and --markdown cannot point to different paths")
+			return 2
+		}
+		bf.markdownOut = bf.mdShort
+	}
 	if bf.jsonLegacyFlag == "" {
 		return 0
 	}
@@ -157,15 +176,15 @@ func (bf *benchmarkFlags) resolveJSONOutput() int {
 		fmt.Fprintln(os.Stderr, i18n.T("cli.error.jsonBothFlags"))
 		return 2
 	}
-	fmt.Fprintln(os.Stderr, i18n.T("cli.notice.jsonDeprecated"))
 	bf.jsonOut = bf.jsonLegacyFlag
 	return 0
 }
 
-// runBenchmark executes the root benchmark surface. Hardware-only selections
-// keep the former `vmbench run` behavior (run report, workload exit codes);
-// anything else keeps the former `vmbench checkup` behavior.
 func runBenchmark(args []string) int {
+	return runBenchmarkWithEntry(args, true)
+}
+
+func runBenchmarkWithEntry(args []string, explicitRun bool) int {
 	bf := newBenchmarkFlags()
 	fs := newBenchmarkFlagSet(bf)
 	if err := fs.Parse(args); err != nil {
@@ -179,20 +198,28 @@ func runBenchmark(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	langOnly := true
+	sawLang := false
+	sawOther := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "iterations" {
+		switch f.Name {
+		case "iterations":
 			bf.iterationsSet = true
+		case "ip-version":
+			bf.ipVersionSet = true
+		case "save-history":
+			bf.saveHistorySet = true
 		}
-		if f.Name != "lang" {
-			langOnly = false
+		if f.Name == "lang" {
+			sawLang = true
+		} else {
+			sawOther = true
 		}
 	})
-	if langOnly {
+	if !explicitRun && sawLang && !sawOther {
 		if !interactiveTTY() {
 			cfg := tui.LoadConfig()
 			if langFlagSeen == "auto" {
-				cfg.Lang = "" // omitempty: back to auto
+				cfg.Lang = ""
 			} else {
 				cfg.Lang = langFlagSeen
 			}
@@ -206,7 +233,10 @@ func runBenchmark(args []string) int {
 		return runTUI(nil)
 	}
 
-	if code := bf.resolveJSONOutput(); code != 0 {
+	if code := bf.resolveOutputAliases(); code != 0 {
+		return code
+	}
+	if code := bf.resolveIPStackShorthands(); code != 0 {
 		return code
 	}
 	filterRE, code := bf.validate(fs)
@@ -218,16 +248,36 @@ func runBenchmark(args []string) int {
 		return code
 	}
 	if sections.HardwareOnly() {
-		if (bf.markdownOut != "" || bf.share) && strings.TrimSpace(bf.preset) == "" && strings.TrimSpace(bf.only) == "" && strings.TrimSpace(bf.skip) == "" {
-			fmt.Fprintln(os.Stderr, i18n.T("cli.notice.hardwareOnlyShareHint"))
-		}
 		return bf.runHardwareOnly(filterRE)
 	}
 	return bf.runCheckupSections(sections, routePresets, ipVersion, filterRE)
 }
 
-// validate applies the shared preflight checks in stable order and returns
-// the compiled --filter regex for the hardware-tool preflight.
+func (bf *benchmarkFlags) resolveIPStackShorthands() int {
+	count := 0
+	picked := ""
+	if bf.ipv4Only {
+		count++
+		picked = "v4"
+	}
+	if bf.ipv6Only {
+		count++
+		picked = "v6"
+	}
+	if bf.dualStack {
+		count++
+		picked = "dual"
+	}
+	if count > 1 || (count == 1 && bf.ipVersionSet && !strings.EqualFold(bf.ipVersion, picked)) {
+		fmt.Fprintln(os.Stderr, i18n.T("cli.error.badIPVersion"))
+		return 2
+	}
+	if count == 1 {
+		bf.ipVersion = picked
+	}
+	return 0
+}
+
 func (bf *benchmarkFlags) validate(fs *flag.FlagSet) (*regexp.Regexp, int) {
 	if fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr, i18n.T("cli.error.noPositionalArgs"))
@@ -254,8 +304,8 @@ func (bf *benchmarkFlags) validate(fs *flag.FlagSet) (*regexp.Regexp, int) {
 			return nil, 2
 		}
 	}
-	if strings.TrimSpace(bf.historyTag) != "" && !bf.saveHistory {
-		fmt.Fprintln(os.Stderr, i18n.T("cli.error.historyTagRequiresSave"))
+	if bf.noHistory && bf.saveHistorySet && bf.saveHistory {
+		fmt.Fprintln(os.Stderr, "error: --no-history conflicts with --save-history")
 		return nil, 2
 	}
 	if bf.share {
@@ -329,17 +379,39 @@ func (bf *benchmarkFlags) validate(fs *flag.FlagSet) (*regexp.Regexp, int) {
 	return filterRE, 0
 }
 
-// resolveSections turns preset/--only/--skip into the effective section
-// selection. The base selection is hardware-only, matching the default
-// behavior of the merged root command.
+// resolveSections turns -q/--quick, --preset, --only, and --skip into the
+// effective section selection. Unlike the old CLI that silently defaulted to
+// hardware-only, `vmbench run` defaults to `full` (all 9 sections) unless the
+// user passed hardware-specific workload flags (--hardware-tool/--filter/--disk-path).
 func (bf *benchmarkFlags) resolveSections() (checkup.SectionSelector, []string, string, int) {
-	sections := checkup.SectionSelector{Hardware: true}
 	routePresets := parseHosts(bf.routePreset)
 	ipVersion := bf.ipVersion
+
+	if bf.quick {
+		if strings.TrimSpace(bf.preset) != "" && !strings.EqualFold(strings.TrimSpace(bf.preset), "quick") {
+			fmt.Fprintln(os.Stderr, "error: -q/--quick conflicts with --preset")
+			return checkup.SectionSelector{}, nil, "", 2
+		}
+		bf.preset = "quick"
+	}
 	if strings.TrimSpace(bf.preset) != "" && strings.TrimSpace(bf.only) != "" {
 		fmt.Fprintln(os.Stderr, i18n.T("cli.error.presetOnlyConflict"))
 		return checkup.SectionSelector{}, nil, "", 2
 	}
+
+	var sections checkup.SectionSelector
+	if strings.TrimSpace(bf.preset) == "" && strings.TrimSpace(bf.only) == "" {
+		hwSpecific := strings.TrimSpace(bf.hardwareTool) != "" ||
+			strings.TrimSpace(bf.filter) != "" ||
+			strings.TrimSpace(bf.diskPath) != "" ||
+			strings.TrimSpace(bf.geekbenchVer) != ""
+		if hwSpecific {
+			sections = checkup.SectionSelector{Hardware: true}
+		} else {
+			bf.preset = "full"
+		}
+	}
+
 	if strings.TrimSpace(bf.preset) != "" {
 		spec, ok := checkup.LookupPreset(bf.preset)
 		if !ok {
@@ -347,7 +419,7 @@ func (bf *benchmarkFlags) resolveSections() (checkup.SectionSelector, []string, 
 			return checkup.SectionSelector{}, nil, "", 2
 		}
 		sections = spec.Sections
-		if strings.TrimSpace(ipVersion) == "" && spec.IPVersion != "" {
+		if !bf.ipVersionSet && !bf.ipv4Only && !bf.ipv6Only && !bf.dualStack && spec.IPVersion != "" {
 			ipVersion = spec.IPVersion
 		}
 		if len(routePresets) == 0 && len(spec.RoutePresets) > 0 {
@@ -377,22 +449,22 @@ func (bf *benchmarkFlags) resolveSections() (checkup.SectionSelector, []string, 
 	return sections, routePresets, ipVersion, 0
 }
 
-// runHardwareOnly is the former `vmbench run` execution path.
 func (bf *benchmarkFlags) runHardwareOnly(filterRE *regexp.Regexp) int {
 	iters := bf.iterations
 	if !bf.iterationsSet {
 		iters = 3
 	}
+	explicitTools := parseHosts(bf.hardwareTool)
 	runOptions, err := vmbench.NormalizeOptions(vmbench.Options{
-		DiskPath:         bf.diskPath,
-		Timeout:          bf.timeout,
-		Iterations:       iters,
-		Filter:           bf.filter,
-		Engine:           "external",
-		HardwareTools:    parseHosts(bf.hardwareTool),
-		GeekbenchVersion: strings.TrimSpace(bf.geekbenchVer),
-		Redact:           redact.Mode(bf.redact),
-		OnEvent:          progressPrinter(!bf.quiet),
+		DiskPath:             bf.diskPath,
+		Timeout:              bf.timeout,
+		Iterations:           iters,
+		Filter:               bf.filter,
+		Engine:               "external",
+		HardwareTools:        explicitTools,
+		GeekbenchVersion:     strings.TrimSpace(bf.geekbenchVer),
+		AllowBuiltinFallback: len(explicitTools) == 0,
+		Redact:               redact.Mode(bf.redact),
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -405,7 +477,12 @@ func (bf *benchmarkFlags) runHardwareOnly(filterRE *regexp.Regexp) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	bf.startLiveShareSessionIfNeeded(ctx, []string{"hardware"})
+	hwHandler, hwLive := newHardwareProgressHandler(os.Stderr, !bf.quiet)
+	runOptions.OnEvent = hwHandler
+	runOptions.AllowBuiltinFallback = len(explicitTools) == 0
 	report := vmbench.RunCore(ctx, runOptions)
+	hwLive.Finish()
 	interrupted := ctx.Err() != nil
 	if !bf.saveHistoryIfRequested(report) {
 		return 1
@@ -423,38 +500,39 @@ func (bf *benchmarkFlags) runHardwareOnly(filterRE *regexp.Regexp) int {
 	return code
 }
 
-// runCheckupSections is the former `vmbench checkup` execution path.
 func (bf *benchmarkFlags) runCheckupSections(sections checkup.SectionSelector, routePresets []string, ipVersion string, filterRE *regexp.Regexp) int {
 	iters := 1
 	if bf.iterationsSet {
 		iters = bf.iterations
 	}
+	explicitTools := parseHosts(bf.hardwareTool)
 	checkupOptions, err := checkup.NormalizeOptions(checkup.Options{
-		Iterations:       iters,
-		Filter:           bf.filter,
-		DiskPath:         bf.diskPath,
-		Timeout:          bf.timeout,
-		Preset:           bf.preset,
-		RoutePresets:     routePresets,
-		PingScope:        strings.TrimSpace(bf.pingScope),
-		SpeedProviders:   parseHosts(bf.speedProvider),
-		HardwareTools:    parseHosts(bf.hardwareTool),
-		GeekbenchVersion: strings.TrimSpace(bf.geekbenchVer),
-		Sections:         sections,
-		IperfHosts:       parseHosts(bf.iperfHost),
-		IPVersion:        ipVersion,
-		MediaSet:         bf.mediaSet,
-		IPSources:        parseHosts(bf.ipSource),
-		Redact:           redact.Mode(bf.redact),
-		CatalogSource:    bf.catalogSource,
-		CatalogRevision:  bf.catalogRevision,
-		CatalogCachePath: bf.catalogCache,
-		OnEvent:          checkupProgressPrinter(!bf.quiet),
+		Iterations:            iters,
+		Filter:                bf.filter,
+		DiskPath:              bf.diskPath,
+		Timeout:               bf.timeout,
+		Preset:                bf.preset,
+		RoutePresets:          routePresets,
+		PingScope:             strings.TrimSpace(bf.pingScope),
+		SpeedProviders:        parseHosts(bf.speedProvider),
+		HardwareTools:         explicitTools,
+		ExplicitHardwareTools: len(explicitTools) > 0,
+		GeekbenchVersion:      strings.TrimSpace(bf.geekbenchVer),
+		Sections:              sections,
+		IperfHosts:            parseHosts(bf.iperfHost),
+		IPVersion:             ipVersion,
+		MediaSet:              bf.mediaSet,
+		IPSources:             parseHosts(bf.ipSource),
+		Redact:                redact.Mode(bf.redact),
+		CatalogSource:         bf.catalogSource,
+		CatalogRevision:       bf.catalogRevision,
+		CatalogCachePath:      bf.catalogCache,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 2
 	}
+	checkupOptions.ExplicitHardwareTools = len(explicitTools) > 0
 	if checkupOptions.Sections.Hardware {
 		ensureFetchTools(os.Stderr, catalog.MissingHardwareToolsForFilter(checkupOptions.HardwareTools, filterRE),
 			toolbin.EnsureOptions{Disable: bf.noToolsFetch, Version: vmbench.Version})
@@ -463,7 +541,11 @@ func (bf *benchmarkFlags) runCheckupSections(sections checkup.SectionSelector, r
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	bf.startLiveShareSessionIfNeeded(ctx, enabledSectionNames(checkupOptions.Sections))
+	chkHandler, chkLive := newCheckupProgressHandler(os.Stderr, !bf.quiet, checkupOptions.Sections)
+	checkupOptions.OnEvent = chkHandler
 	report := checkup.Run(ctx, checkupOptions)
+	chkLive.Finish()
 	interrupted := ctx.Err() != nil
 	if !bf.saveHistoryIfRequested(report) {
 		return 1
@@ -481,6 +563,65 @@ func (bf *benchmarkFlags) runCheckupSections(sections checkup.SectionSelector, r
 	return code
 }
 
+func enabledSectionNames(sel checkup.SectionSelector) []string {
+	var out []string
+	if sel.Hardware {
+		out = append(out, "hardware")
+	}
+	if sel.NetworkInfo {
+		out = append(out, "network_info")
+	}
+	if sel.Route {
+		out = append(out, "route")
+	}
+	if sel.Ping {
+		out = append(out, "ping")
+	}
+	if sel.Speed {
+		out = append(out, "speed")
+	}
+	if sel.IPQuality {
+		out = append(out, "ip_quality")
+	}
+	if sel.Reachability {
+		out = append(out, "reachability")
+	}
+	if sel.Mail {
+		out = append(out, "mail")
+	}
+	if sel.Media {
+		out = append(out, "media")
+	}
+	return out
+}
+
+func (bf *benchmarkFlags) effectiveTag() string {
+	if t := strings.TrimSpace(bf.shareTag); t != "" {
+		return t
+	}
+	return strings.TrimSpace(bf.historyTag)
+}
+
+func (bf *benchmarkFlags) startLiveShareSessionIfNeeded(ctx context.Context, sectionNames []string) {
+	if !bf.share {
+		return
+	}
+	chain, err := share.ParseProviders(bf.shareProvider, bf.shareEndpoint)
+	if err != nil || len(chain) == 0 || chain[0] != share.ProviderBenchHub {
+		return
+	}
+	tok, err := share.StartLiveSession(ctx, share.SessionInitOptions{
+		Preset:         bf.preset,
+		Sections:       sectionNames,
+		ReportEndpoint: share.ResolveBenchHubEndpoint(share.UploadOptions{}),
+		UserAgent:      fmt.Sprintf("vmbench/%s (+https://github.com/cloudapp3/vmbench)", vmbench.Version),
+		Client:         shareUploadClient,
+	})
+	if err == nil && tok != "" {
+		bf.sessionToken = tok
+	}
+}
+
 func (bf *benchmarkFlags) shareReportIfRequested(report any) int {
 	data, err := json.Marshal(report)
 	if err != nil {
@@ -493,24 +634,37 @@ func (bf *benchmarkFlags) shareReportIfRequested(report any) int {
 		return 2
 	}
 	mode, _ := redact.Parse(bf.redact)
-	url, code := executeShareUpload(context.Background(), data, share.FormatText, mode, false, chain, bf.shareEndpoint, false, "", true)
+	receipt, code := executeShareUploadWithReceipt(context.Background(), data, share.FormatText,
+		mode, false, chain, bf.shareEndpoint, false, "", true, bf.sessionToken, bf.effectiveTag())
 	if code != 0 {
 		return code
 	}
-	fmt.Fprintf(os.Stdout, "\n%s: %s\n", i18n.T("cli.share.resultURL"), url)
+	zh := i18n.Lang() == "zh-CN"
+	snippets := share.BuildForumSnippets(receipt, zh)
+	copyTarget := snippets.NodeSeekMarkdown
+	if copyTarget == "" {
+		copyTarget = snippets.PrimaryURL
+	}
+	copied := share.TryCopyOSC52(os.Stderr, copyTarget)
+	share.WriteShareBox(os.Stdout, receipt, zh, copied)
 	return 0
 }
 
 func (bf *benchmarkFlags) saveHistoryIfRequested(report any) bool {
-	if !bf.saveHistory {
+	if bf.noHistory || !bf.saveHistory {
 		return true
 	}
-	record, err := saveHistoryReport(report, bf.historyTag)
+	record, err := saveHistoryReport(report, bf.effectiveTag())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.savingHistory", map[string]any{"Err": err.Error()}))
-		return false
+		if bf.saveHistorySet {
+			fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.savingHistory", map[string]any{"Err": err.Error()}))
+			return false
+		}
+		return true
 	}
-	fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.notice.historySaved", map[string]any{"ID": record.ID}))
+	if !bf.quiet {
+		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.notice.historySaved", map[string]any{"ID": record.ID}))
+	}
 	return true
 }
 
@@ -542,17 +696,10 @@ func (bf *benchmarkFlags) writeRunReport(report vmbench.Report) int {
 	if err := gbreport.WriteConsoleWithOptions(os.Stdout, report, gbreport.ConsoleOptions{Verbose: bf.verbose}); err != nil {
 		return 1
 	}
-	bf.printScoreHint()
 	if gbreport.HasFailures(report) {
 		return 3
 	}
 	return 0
-}
-
-func (bf *benchmarkFlags) printScoreHint() {
-	if bf.jsonOut != "" {
-		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.notice.scoreHint", map[string]any{"Path": bf.jsonOut}))
-	}
 }
 
 func (bf *benchmarkFlags) writeCheckupReport(report checkup.CheckupReport) int {
@@ -586,7 +733,6 @@ func (bf *benchmarkFlags) writeCheckupReport(report checkup.CheckupReport) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	bf.printScoreHint()
 	if report.HasFailures() {
 		return 3
 	}

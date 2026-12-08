@@ -47,7 +47,7 @@ v0.8.0 起 run/suite 合并为单一配置页与单一运行页：启动时按�
   - System Info
   - Quit
 
-说明：Go TUI 已移除误导性的独立 Multi-Core 入口。硬件 workload 串行执行，CPU 线程数和磁盘队列深度由外部工具参数定义；默认工具按平台选择，Linux 为 sysbench/OpenSSL/fio，macOS 为 OpenSSL，Windows 为 WinSAT。sysbench 拆出 memory read/write/latency，fio 拆出 4K random read/write Q1/Q32 与 1M sequential read/write Q1/Q8。CLI/TUI 可通过 `--hardware-tool` 显式选择其他 adapter；CLI 会在开始前提示当前 filter 涉及的缺失工具（apt 安装命令与 `vmbench tools fetch` 静态二进制提示），TUI/报告继续展示结构化错误，不提供进程内 benchmark fallback。可选 dd read 只有 Linux 能以 direct I/O 运行，其他平台 fail-closed 并提示改用 fio。
+说明：Go TUI 已移除误导性的独立 Multi-Core 入口。硬件 workload 串行执行，CPU 线程数和磁盘队列深度由外部工具参数定义；默认工具按平台选择，Linux 为 sysbench/OpenSSL/fio，macOS 为 OpenSSL，Windows 为 WinSAT。sysbench 拆出 memory read/write/latency，fio 拆出 4K random read/write Q1/Q32 与 1M sequential read/write Q1/Q8。CLI/TUI 可通过 `--hardware-tool` 显式选择其他 adapter；CLI/TUI 可自动补齐缺失的 Linux 工具。平台默认工具不可用时，可使用标注为 `builtin-go` 的纯 Go 测项。可选 dd read 只有 Linux 能以 direct I/O 运行，其他平台 fail-closed 并提示改用 fio。
 
 按键：
 
@@ -76,6 +76,8 @@ TUI 不维护另一套隐式默认值，而是构造与 CLI/MCP 相同的规范�
 - `Esc`：返回 Dashboard
 
 ## Running
+
+宽屏体检用分栏显示模块矩阵和实时事件，窄屏使用单栏布局。
 
 单一运行页（v0.8.0 起，suite 运行页已并入）：按 `Model.runKind` 分流渲染。
 
@@ -157,7 +159,7 @@ Go TUI 支持交互式视图切换：
 - `Tab` / `Enter` 在一屏总览和分项详情卡之间切换。`↑↓` / `j` / `k` 滚动，低于 36 行时默认打开总览。
 - `m` 导出 Markdown，并尝试通过 OSC52 复制正文。终端不支持剪贴板时仍保留文件。
 - `s` 导出 JSON 和 HTML。
-- `u` 打开分享确认，`y` 或 `Enter` 上传，`n` 或 `Esc` 取消。优先向 `bench_hub` 上传脱敏 JSON，回退到文本服务时使用 Markdown。上传成功后显示链接。
+- `u` 打开分享确认，`y` 或 `Enter` 上传，`n` 或 `Esc` 取消。优先向 `bench_hub` 上传脱敏 JSON，回退到文本服务时使用 Markdown。上传成功后显示链接，有长图回执时尝试通过 OSC 52 复制 NodeSeek 图卡代码。
 
 Go TUI 在终端低于 40 行时使用紧凑布局：Config 只展开当前聚焦字段，Running（run 与体检两种形态）对每个 workload/section 使用单行状态摘要、取消确认内联；宽度低于 100 列时分组窄列布局。在 `80x24` 下页面宽高均受终端边界约束，字段导航、启动和取消仍可操作；低于 `50x16` 直接提示终端过小。更高终端继续显示完整卡片与详细结果。
 

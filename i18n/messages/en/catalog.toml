@@ -4,13 +4,13 @@
 other = "Full Checkup"
 
 [checkup.preset.full.description]
-other = "Everything the TUI default checklist runs: all nine sections."
+other = "Complete 9-section checkup: hardware, network, CN return route, 31-province ping, speed, IP quality, reachability, mail, and streaming."
 
 [checkup.preset.quick.name]
 other = "Quick VPS"
 
 [checkup.preset.quick.description]
-other = "YABS-like quick run: hardware, network identity, speed, and IP quality."
+other = "Fast all-around checkup: hardware, network identity, speed, IP quality, and streaming unlock."
 
 [checkup.preset.website.name]
 other = "Website Hosting"

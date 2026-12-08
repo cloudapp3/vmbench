@@ -14,8 +14,6 @@ import (
 	"github.com/cloudapp3/vmbench/sysinfo"
 )
 
-// shareCheckupPath writes a checkup fixture carrying public identity
-// addresses and a hostname, the fields share redaction must handle.
 func shareCheckupPath(t *testing.T) string {
 	t.Helper()
 	rep := checkup.CheckupReport{
@@ -41,24 +39,30 @@ func shareCheckupPath(t *testing.T) string {
 	return path
 }
 
-func TestUsageRowsIncludeShare(t *testing.T) {
+func TestUsageRowsIncludeShareAndUpdate(t *testing.T) {
 	joined := strings.Join(usageRows(), "\n")
-	if !strings.Contains(joined, "vmbench share") {
-		t.Fatalf("usage rows lack share command:\n%s", joined)
+	for _, want := range []string{"vmbench run", "vmbench sysinfo", "vmbench share", "vmbench history", "vmbench update", "vmbench uninstall"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("usage rows lack %q:\n%s", want, joined)
+		}
 	}
 }
 
 func TestRunShareArgumentValidation(t *testing.T) {
+	t.Setenv("VMBENCH_HISTORY_DIR", t.TempDir())
 	path := shareCheckupPath(t)
 	notAReport := filepath.Join(t.TempDir(), "other.json")
 	if err := os.WriteFile(notAReport, []byte(`{"hello":"world"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Empty history with `vmbench share` (defaulting to latest history) exits 1
+	if code := run([]string{"share"}); code != 1 {
+		t.Fatalf("share on empty history exit = %d, want 1", code)
+	}
 	tests := []struct {
 		name string
 		args []string
 	}{
-		{name: "no report", args: []string{"share"}},
 		{name: "two reports", args: []string{"share", path, path}},
 		{name: "unknown format", args: []string{"share", "--format", "yaml", path}},
 		{name: "unknown media", args: []string{"share", "--media", "verbose", path}},

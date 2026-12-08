@@ -30,13 +30,14 @@ func runHardwareSection(ctx context.Context, opts Options, report *CheckupReport
 	section.Status = "running"
 	section.StartedTime = time.Now().Unix()
 	result := vmbench.RunCore(ctx, vmbench.Options{
-		DiskPath:         opts.DiskPath,
-		Timeout:          opts.Timeout,
-		Iterations:       opts.Iterations,
-		Filter:           opts.Filter,
-		Engine:           "external",
-		HardwareTools:    append([]string(nil), opts.HardwareTools...),
-		GeekbenchVersion: opts.GeekbenchVersion,
+		DiskPath:             opts.DiskPath,
+		Timeout:              opts.Timeout,
+		Iterations:           opts.Iterations,
+		Filter:               opts.Filter,
+		Engine:               "external",
+		HardwareTools:        append([]string(nil), opts.HardwareTools...),
+		GeekbenchVersion:     opts.GeekbenchVersion,
+		AllowBuiltinFallback: !opts.ExplicitHardwareTools,
 		OnEvent: func(ev vmbench.Event) {
 			forwardHardwareEvent(opts.OnEvent, ev)
 		},

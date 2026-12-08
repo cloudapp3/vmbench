@@ -162,8 +162,11 @@ func HardwareDefinitionsWithConfig(cfg BuildConfig) []Definition {
 		enabled[tool] = true
 	}
 
+	fallbackSysbench := cfg.AllowBuiltinFallback && runtime.GOOS != "windows" && !hardwareToolAvailable(HardwareToolSysbench)
+	fallbackFio := cfg.AllowBuiltinFallback && runtime.GOOS != "windows" && !hardwareToolAvailable(HardwareToolFio)
+
 	// CPU + memory — sysbench from PATH or an optional local Linux binary.
-	if enabled[HardwareToolSysbench] {
+	if enabled[HardwareToolSysbench] && !fallbackSysbench {
 		defs = append(defs,
 			Definition{Name: "CPU Single-Core (sysbench)", Category: "CPU", Description: "sysbench CPU prime, 1 thread", Factory: func(string) bench.Workload {
 				return &sysbenchWorkload{threads: 1, maxPrime: 20000, durationSeconds: 3}
@@ -206,7 +209,7 @@ func HardwareDefinitionsWithConfig(cfg BuildConfig) []Definition {
 	// Disk — fio from PATH or an optional local Linux binary (multi-mount aware).
 	// Share one pre-allocated scratch file per mount across all 8 passes so fio
 	// lays out 256 MiB once instead of repeating 8 x 256 MiB = 2 GiB allocations.
-	if enabled[HardwareToolFio] {
+	if enabled[HardwareToolFio] && !fallbackFio {
 		for _, dt := range diskTargets {
 			targetDir, targetMount := dt.Dir, dt.Label
 			scratch := newFioSharedScratch(targetDir)
@@ -289,8 +292,8 @@ func HardwareDefinitionsWithConfig(cfg BuildConfig) []Definition {
 	// Pure-Go builtin workloads: either explicitly requested via --hardware-tool builtin
 	// or auto-appended on non-Windows hosts (macOS, FreeBSD, 386/arm/riscv64, offline)
 	// when default tools (sysbench / fio) are absent on the machine.
-	needBuiltinCPU := enabled[HardwareToolBuiltin] || (cfg.AllowBuiltinFallback && runtime.GOOS != "windows" && !hardwareToolAvailable(HardwareToolSysbench))
-	needBuiltinDisk := enabled[HardwareToolBuiltin] || (cfg.AllowBuiltinFallback && runtime.GOOS != "windows" && !hardwareToolAvailable(HardwareToolFio))
+	needBuiltinCPU := enabled[HardwareToolBuiltin] || fallbackSysbench
+	needBuiltinDisk := enabled[HardwareToolBuiltin] || fallbackFio
 
 	if needBuiltinCPU {
 		defs = append(defs,

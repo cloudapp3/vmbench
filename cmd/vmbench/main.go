@@ -21,9 +21,9 @@ import (
 	"github.com/cloudapp3/vmbench/checkupcompare"
 	"github.com/cloudapp3/vmbench/history"
 	"github.com/cloudapp3/vmbench/i18n"
+	"github.com/cloudapp3/vmbench/internal/termui"
 	gbreport "github.com/cloudapp3/vmbench/report"
 	"github.com/cloudapp3/vmbench/sysinfo"
-	"github.com/cloudapp3/vmbench/toolbin"
 	"github.com/cloudapp3/vmbench/tui"
 )
 
@@ -33,9 +33,6 @@ func registerLangFlag(fs *flag.FlagSet) {
 	fs.Var(new(langValue), "lang", i18n.T("cli.flag.lang"))
 }
 
-// langFlagSeen records the last --lang value parsed on this invocation; the
-// tui command seeds its in-TUI language preference from it so the flag keeps
-// its historical persist-on-exit behavior.
 var langFlagSeen string
 
 type langValue struct{}
@@ -45,8 +42,6 @@ func (l *langValue) String() string { return "" }
 func (l *langValue) Set(v string) error {
 	langFlagSeen = v
 	if v == "auto" {
-		// Auto re-runs detection (env > OS locale > default), matching the
-		// TUI's three-state cycle where the unset value means auto.
 		i18n.Init("", "")
 		return nil
 	}
@@ -54,8 +49,6 @@ func (l *langValue) Set(v string) error {
 	return nil
 }
 
-// printErr wraps a (usually English, data-plane) error with the localized
-// "error: " prefix.
 func printErr(err error) {
 	fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.wrap", map[string]any{"Err": err.Error()}))
 }
@@ -67,37 +60,18 @@ func main() {
 func run(args []string) int {
 	i18n.Init("", tui.LoadConfig().Lang)
 	if len(args) == 0 {
-		return runTUI(nil)
+		if interactiveTTY() {
+			return runTUI(nil)
+		}
+		return runBenchmarkWithEntry(nil, true)
 	}
 	switch args[0] {
-	case "tui":
-		return runTUI(args[1:])
-	case "mcp":
-		return runMCP(args[1:])
-	case "list":
-		return runList(args[1:])
-	case "nodes":
-		return runNodes(args[1:])
-	case "tools":
-		return runTools(args[1:])
+	case "run", "checkup":
+		return runBenchmarkWithEntry(args[1:], true)
 	case "sysinfo":
 		return runSysinfo(args[1:])
-	case "checkup":
-		if len(args) == 1 {
-			return runBenchmark([]string{"--help"})
-		}
-		return runBenchmark(args[1:])
-	case "compare":
-		if vmbench.FeatureCompare {
-			return runCompare(args[1:])
-		}
-		return unknownCommandExit(args[0])
-	case "score":
-		return runScore(args[1:])
 	case "share":
 		return runShare(args[1:])
-	case "serve-share":
-		return runServeShare(args[1:])
 	case "history":
 		return runHistory(args[1:])
 	case "update":
@@ -107,6 +81,17 @@ func run(args []string) int {
 	case "version", "--version", "-v":
 		fmt.Printf("vmbench %s\n", vmbench.Version)
 		return 0
+	case "tui":
+		// Silent alias for `vmbench` (not cluttered in primary --help).
+		return runTUI(args[1:])
+	case "mcp":
+		// Silent stdio MCP entry point for AI coding agents.
+		return runMCP(args[1:])
+	case "compare":
+		if vmbench.FeatureCompare {
+			return runCompare(args[1:])
+		}
+		return unknownCommandExit(args[0])
 	case "-h", "--help":
 		printRootHelp(os.Stdout)
 		return 0
@@ -116,67 +101,48 @@ func run(args []string) int {
 		}
 		printRootHelp(os.Stdout)
 		return 0
-	case "run", "suite":
-		// Removed in v0.8.0: benchmark flags moved to the root command.
-		fmt.Fprintf(os.Stderr, "%s\n\n", i18n.Tf("cli.error.mergedCommand", map[string]any{"Command": args[0]}))
-		printUsage(os.Stderr)
-		return 2
 	default:
 		if strings.HasPrefix(args[0], "-") {
-			return runBenchmark(args)
+			return runBenchmarkWithEntry(args, false)
 		}
 		return unknownCommandExit(args[0])
 	}
 }
 
-// unknownCommandExit reports an unrecognized subcommand. Hidden features
-// (FeatureCompare=false) reuse this so they look absent, not disabled.
 func unknownCommandExit(name string) int {
 	fmt.Fprintf(os.Stderr, "%s\n\n", i18n.Tf("cli.error.unknownCommand", map[string]any{"Command": name}))
 	printUsage(os.Stderr)
 	return 2
 }
 
-// helpTopic forwards `vmbench help <command>` to that command's own help so
-// the topic argument is not silently swallowed by the root help.
 func helpTopic(topic string) int {
 	if topic == "compare" && !vmbench.FeatureCompare {
 		return unknownCommandExit(topic)
 	}
 	switch topic {
-	case "tui", "mcp", "list", "nodes", "tools", "sysinfo", "checkup", "compare", "score",
-		"share", "serve-share", "history", "update", "uninstall":
+	case "run", "checkup", "sysinfo", "share", "history", "update", "uninstall", "tui", "mcp", "compare":
 		return run([]string{topic, "--help"})
 	default:
 		return unknownCommandExit(topic)
 	}
 }
 
-// usageRows renders the command list shared by the short usage and the full
-// root help. The first row is the merged root benchmark surface.
+// usageRows renders the streamlined 6-command user surface (+ version).
 func usageRows() []string {
-	row := func(cmd, desc string) string { return fmt.Sprintf("  %-38s %s", cmd, desc) }
+	row := func(cmd, desc string) string { return fmt.Sprintf("  %-32s %s", cmd, desc) }
 	rows := []string{
 		row("vmbench", i18n.T("cli.usage.cmdNoArgs")),
-		row("vmbench [flags]", i18n.T("cli.usage.cmdBench")),
-		row("vmbench checkup [flags]", i18n.T("cli.usage.cmdBench")),
-		row("vmbench tui", i18n.T("cli.usage.cmdTui")),
-		row("vmbench mcp serve [flags]", i18n.T("cli.usage.cmdMcp")),
-		row("vmbench list", i18n.T("cli.usage.cmdList")),
-		row("vmbench nodes <command> [flags]", i18n.T("cli.usage.cmdNodes")),
-		row("vmbench tools <command> [flags]", i18n.T("cli.usage.cmdTools")),
+		row("vmbench run [flags]", i18n.T("cli.usage.cmdBench")),
 		row("vmbench sysinfo [--json]", i18n.T("cli.usage.cmdSysinfo")),
 	}
 	if vmbench.FeatureCompare {
 		rows = append(rows, row("vmbench compare <a.json> <b.json>", i18n.T("cli.usage.cmdCompare")))
 	}
 	return append(rows,
-		row("vmbench score [<report.json|->|--last]", i18n.T("cli.usage.cmdScore")),
-		row("vmbench share [<report.json|->|--last]", i18n.T("cli.usage.cmdShare")),
-		row("vmbench serve-share [flags]", i18n.T("cli.usage.cmdServeShare")),
-		row("vmbench history <command>", i18n.T("cli.usage.cmdHistory")),
-		row("vmbench update [flags]", i18n.T("cli.usage.cmdUpdate")),
-		row("vmbench uninstall [flags]", i18n.T("cli.usage.cmdUninstall")),
+		row("vmbench share [report.json]", i18n.T("cli.usage.cmdShare")),
+		row("vmbench history [id | rm <id>]", i18n.T("cli.usage.cmdHistory")),
+		row("vmbench update [--check]", i18n.T("cli.usage.cmdUpdate")),
+		row("vmbench uninstall [--yes]", i18n.T("cli.usage.cmdUninstall")),
 		row("vmbench version", i18n.T("cli.usage.cmdVersion")),
 	)
 }
@@ -194,8 +160,6 @@ func printUsage(w io.Writer) {
 	}, "\n"))
 }
 
-// printRootHelp is the full root help: usage, examples, benchmark detail,
-// reference blocks, and every benchmark flag.
 func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, strings.Join([]string{
 		i18n.T("cli.usage.tagline"),
@@ -208,38 +172,70 @@ func printRootHelp(w io.Writer) {
 		i18n.T("cli.usage.benchDetail"),
 		"",
 	}, "\n"))
-	printBenchDetails(w, newBenchmarkFlagSet(newBenchmarkFlags()))
+	printBenchDetails(w)
 }
 
-// printBenchUsage backs the benchmark FlagSet's own --help output.
-func printBenchUsage(w io.Writer, fs *flag.FlagSet) {
+func printBenchUsage(w io.Writer, _ *flag.FlagSet) {
 	fmt.Fprintln(w, strings.Join([]string{
-		"Usage: vmbench [flags]",
+		"Usage: vmbench run [flags]",
 		"",
 		i18n.T("cli.usage.benchDetail"),
 		"",
 	}, "\n"))
-	printBenchDetails(w, fs)
+	printBenchDetails(w)
 }
 
-// printBenchDetails writes the benchmark reference blocks (presets, speed
-// providers, hardware tools, flags) followed by the flag defaults.
-func printBenchDetails(w io.Writer, fs *flag.FlagSet) {
-	fs.SetOutput(w)
+// printBenchDetails renders the concise, human-friendly preset and flag table
+// without dumping 35 internal/legacy flags onto the terminal.
+func printBenchDetails(w io.Writer) {
+	zh := i18n.Lang() == "zh-CN"
+	row := func(flagSpec, desc string) string {
+		return fmt.Sprintf("  %-28s %s", flagSpec, desc)
+	}
+	var coreFlags []string
+	if zh {
+		coreFlags = []string{
+			row("-q, --quick", "快速全能体检 (~18s: 硬件 + 原生IP + 测速 + IP质量 + 流媒体解锁)"),
+			row("--only <sections>", "仅跑指定模块 (逗号分隔: hw,netinfo,route,ping,speed,ip,reach,mail,media)"),
+			row("--skip <sections>", "跳过指定模块"),
+			row("--share", "跑完直接上传至 VPSHub 生成论坛晒单 Markdown 与高清 PNG 卡片"),
+			row("--tag <name>", "为本次历史记录与分享报告附加标签"),
+			row("-4 / -6 / --dual", "指定探测网络协议栈 (默认 v4)"),
+			row("--speed-provider <list>", "测速源 (cloudflare,global,china_isp,speedtest_net,iperf3)"),
+			row("--route-presets <list>", "回程路由目标 (gz,bj,sh,cd,cernet,cstnet)"),
+			row("--media-set <set>", "流媒体解锁区域集 (默认 globe，可选 all,hk,tw,jp,kr,na,eu,ai)"),
+			row("--json-out <file>", "导出完整 JSON 报告"),
+			row("--md <file>", "导出可贴论坛的折叠 Markdown 报告"),
+			row("--html <file>", "导出双主题自包含 HTML 报告"),
+			row("--quiet", "静默运行，隐藏实时进度面板"),
+			row("--lang <zh-CN|en>", "指定界面与报告语言"),
+		}
+	} else {
+		coreFlags = []string{
+			row("-q, --quick", "fast checkup (~18s: hardware + network + speed + IP quality + streaming)"),
+			row("--only <sections>", "run only selected sections (hw,netinfo,route,ping,speed,ip,reach,mail,media)"),
+			row("--skip <sections>", "skip selected sections"),
+			row("--share", "upload completed report to VPSHub for forum Markdown & PNG share card"),
+			row("--tag <name>", "attach a tag to local history and shared report"),
+			row("-4 / -6 / --dual", "select network IP stack (default v4)"),
+			row("--speed-provider <list>", "speed providers (cloudflare,global,china_isp,speedtest_net,iperf3)"),
+			row("--route-presets <list>", "China return-route targets (gz,bj,sh,cd,cernet,cstnet)"),
+			row("--media-set <set>", "streaming unlock region set (default globe; all,hk,tw,jp,kr,na,eu,ai)"),
+			row("--json-out <file>", "write structured JSON report to file"),
+			row("--md <file>", "write forum-pasteable collapsible Markdown report to file"),
+			row("--html <file>", "write dual-theme standalone HTML report to file"),
+			row("--quiet", "suppress live progress output"),
+			row("--lang <zh-CN|en>", "set interface and report language"),
+		}
+	}
+
 	fmt.Fprintln(w, strings.Join([]string{
 		i18n.T("cli.usage.presets"),
 		formatPresetHelp(),
 		"",
-		i18n.T("cli.usage.speedProviders"),
-		formatSpeedProviderHelp(),
-		"",
-		i18n.T("cli.usage.hardwareTools"),
-		formatHardwareToolHelp(),
-		"",
 		i18n.T("cli.usage.flags"),
+		strings.Join(coreFlags, "\n"),
 	}, "\n"))
-	fs.PrintDefaults()
-	fmt.Fprintln(w, i18n.T("cli.usage.detailHint"))
 }
 
 func formatPresetHelp() string {
@@ -248,68 +244,9 @@ func formatPresetHelp() string {
 		if i > 0 {
 			b.WriteByte('\n')
 		}
-		fmt.Fprintf(&b, "  %-8s %s (%s)", spec.ID, spec.LocalizedDescription(), spec.Sections.String())
+		fmt.Fprintf(&b, "  %-10s %s (%s)", spec.ID, spec.LocalizedDescription(), spec.Sections.String())
 	}
 	return b.String()
-}
-
-func formatSpeedProviderHelp() string {
-	var b strings.Builder
-	for i, spec := range checkup.SpeedProviders() {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		if requires := spec.LocalizedRequires(); requires != "" {
-			fmt.Fprintf(&b, "  %-13s %s %s: %s.", spec.ID, spec.LocalizedDescription(), i18n.T("cli.usage.requires"), requires)
-			continue
-		}
-		fmt.Fprintf(&b, "  %-13s %s", spec.ID, spec.LocalizedDescription())
-	}
-	return b.String()
-}
-
-func formatHardwareToolHelp() string {
-	var b strings.Builder
-	for i, spec := range catalog.HardwareTools() {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		defaultLabel := ""
-		if spec.Default {
-			defaultLabel = " " + i18n.T("cli.usage.defaultTool")
-		}
-		fmt.Fprintf(&b, "  %-10s %s%s", spec.ID, spec.LocalizedDescription(), defaultLabel)
-	}
-	return b.String()
-}
-
-func progressPrinter(enabled bool) vmbench.EventHandler {
-	if !enabled {
-		return nil
-	}
-	var prev string
-	return func(ev vmbench.Event) {
-		switch ev.Kind {
-		case vmbench.EventCheckupStart:
-			fmt.Fprintf(os.Stderr, "  %s ", i18n.PadCells(ev.Workload, 28))
-		case vmbench.EventCheckupDone:
-			fmt.Fprintf(os.Stderr, "%s %s\n", i18n.PadCells(i18n.T("cli.progress.done"), 5), ev.Metric)
-		case vmbench.EventCheckupFail:
-			fmt.Fprintf(os.Stderr, "%s %s\n", i18n.PadCells(i18n.T("cli.progress.fail"), 5), ev.Err)
-		case vmbench.EventBenchDone:
-			if prev != "" {
-				fmt.Fprintln(os.Stderr)
-			}
-			fmt.Fprintln(os.Stderr, "  "+i18n.T("cli.progress.benchmarkComplete"))
-		}
-		if ev.Message != "" {
-			prev = ev.Message
-		}
-	}
-}
-
-func checkupProgressPrinter(enabled bool) checkup.EventHandler {
-	return checkupProgressPrinterTo(os.Stderr, enabled)
 }
 
 func checkupProgressPrinterTo(w io.Writer, enabled bool) checkup.EventHandler {
@@ -348,16 +285,7 @@ func printHardwareToolPreflight(w io.Writer, tools []string, filter *regexp.Rege
 		if len(packages) > 0 {
 			fmt.Fprintf(w, "%s\n", i18n.Tf("cli.notice.installHint", map[string]any{"Packages": strings.Join(packages, " ")}))
 		}
-		if fetchable := fetchableToolNames(missing); len(fetchable) > 0 {
-			fmt.Fprintf(w, "%s\n", i18n.Tf("cli.notice.fetchHint", map[string]any{"Command": "vmbench tools fetch " + strings.Join(fetchable, " ")}))
-		}
 	}
-}
-
-// fetchableToolNames filters missing tools down to those with a pinned static
-// build in toolbin's registry.
-func fetchableToolNames(missing []string) []string {
-	return toolbin.FetchableNames(missing)
 }
 
 func linuxHardwarePackages(tools []string) []string {
@@ -387,59 +315,6 @@ func linuxHardwarePackages(tools []string) []string {
 		packages = append(packages, pkg)
 	}
 	return packages
-}
-
-func runList(args []string) int {
-	fs := flag.NewFlagSet("list", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	registerLangFlag(fs)
-	var asJSON bool
-	fs.BoolVar(&asJSON, "json", false, i18n.T("cli.flag.jsonList"))
-	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "Usage: vmbench list [--json]\n\n"+i18n.T("cli.usage.listDetail"))
-	}
-	if err := fs.Parse(args); err != nil {
-		if err == flag.ErrHelp {
-			fs.SetOutput(os.Stdout)
-			fs.Usage()
-			return 0
-		}
-		fs.SetOutput(os.Stderr)
-		fmt.Fprintln(os.Stderr, err)
-		fs.Usage()
-		return 2
-	}
-
-	defs := catalog.DefaultDefinitions()
-	if asJSON {
-		type workload struct {
-			Name        string `json:"name"`
-			Category    string `json:"category"`
-			Description string `json:"description"`
-		}
-		out := make([]workload, 0, len(defs))
-		for _, def := range defs {
-			out = append(out, workload{
-				Name:        strings.TrimSpace(def.Name),
-				Category:    strings.TrimSpace(def.Category),
-				Description: strings.TrimSpace(def.Description),
-			})
-		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(out); err != nil {
-			printErr(err)
-			return 1
-		}
-		return 0
-	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, strings.Join([]string{i18n.T("cli.list.workload"), i18n.T("cli.list.category"), i18n.T("cli.list.description")}, "\t"))
-	for _, def := range defs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", strings.TrimSpace(def.Name), strings.TrimSpace(def.Category), strings.TrimSpace(def.Description))
-	}
-	tw.Flush()
-	return 0
 }
 
 func runSysinfo(args []string) int {
@@ -474,7 +349,7 @@ func runSysinfo(args []string) int {
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		enc.Encode(struct {
+		_ = enc.Encode(struct {
 			System   sysinfo.SystemInfo `json:"system"`
 			Warnings []string           `json:"warnings,omitempty"`
 		}{System: info, Warnings: warnings})
@@ -486,32 +361,37 @@ func runSysinfo(args []string) int {
 }
 
 func writeSysinfoConsole(w io.Writer, info sysinfo.SystemInfo, warnings []string) {
-	sysLabel := func(value string) string { return i18n.PadCells(i18n.T("cli.sysinfo."+value), 11) }
-	line := strings.Repeat("=", 62)
-	fmt.Fprintf(w, "%s\n  %s\n%s\n", line, i18n.T("cli.sysinfo.title"), line)
+	st := termui.ForWriter(w)
+	sysLabel := func(value string) string { return st.Bold(i18n.PadCells(i18n.T("cli.sysinfo."+value), 11)) }
 
-	fmt.Fprintf(w, "  %s : %s\n", sysLabel("host"), firstNonEmpty(info.OS.Hostname, "-"))
-	fmt.Fprintf(w, "  %s : %s (%s)\n", sysLabel("os"), firstNonEmpty(info.OS.Name, "-"), firstNonEmpty(info.OS.Kernel, "-"))
-	fmt.Fprintf(w, "  %s : %s (%s, %dC/%dT)\n", sysLabel("cpu"), firstNonEmpty(info.CPU.Model, "-"), firstNonEmpty(info.CPU.Arch, "-"), info.CPU.PhysicalCores, info.CPU.LogicalCores)
-	fmt.Fprintf(w, "  %s : %.1f GB %s\n", sysLabel("memory"), float64(info.Memory.TotalBytes)/(1024*1024*1024), strings.TrimSpace(strings.Join([]string{firstNonEmpty(info.Memory.Type, ""), memorySpeedText(info.Memory)}, " ")))
+	var coreRows []string
+	addCore := func(key, val string) {
+		coreRows = append(coreRows, fmt.Sprintf("%s : %s", sysLabel(key), val))
+	}
+	addCore("host", firstNonEmpty(info.OS.Hostname, "-"))
+	addCore("os", fmt.Sprintf("%s (%s)", firstNonEmpty(info.OS.Name, "-"), firstNonEmpty(info.OS.Kernel, "-")))
+	addCore("cpu", fmt.Sprintf("%s (%s, %dC/%dT)", firstNonEmpty(info.CPU.Model, "-"), firstNonEmpty(info.CPU.Arch, "-"), info.CPU.PhysicalCores, info.CPU.LogicalCores))
+	addCore("memory", fmt.Sprintf("%.1f GB %s", float64(info.Memory.TotalBytes)/(1024*1024*1024), strings.TrimSpace(strings.Join([]string{firstNonEmpty(info.Memory.Type, ""), memorySpeedText(info.Memory)}, " "))))
 	if info.Virtualization.System != "" || info.Virtualization.Role != "" {
-		fmt.Fprintf(w, "  %s : %s (%s)\n", sysLabel("virtual"), firstNonEmpty(info.Virtualization.System, i18n.Unknown()), firstNonEmpty(info.Virtualization.RoleDisplay(), i18n.Unknown()))
+		addCore("virtual", fmt.Sprintf("%s (%s)", firstNonEmpty(info.Virtualization.System, i18n.Unknown()), firstNonEmpty(info.Virtualization.RoleDisplay(), i18n.Unknown())))
 	}
 	if product := firstNonEmpty(info.DMI.ProductName, info.DMI.BoardName); product != "" {
-		fmt.Fprintf(w, "  %s : %s (%s)\n", sysLabel("dmi"), product, firstNonEmpty(info.DMI.SysVendor, info.DMI.BoardVendor, "-"))
+		addCore("dmi", fmt.Sprintf("%s (%s)", product, firstNonEmpty(info.DMI.SysVendor, info.DMI.BoardVendor, "-")))
 	}
 	if len(info.CPU.Features) > 0 {
 		features := slices.Clone(info.CPU.Features)
 		sort.Strings(features)
-		fmt.Fprintf(w, "  %s : %s\n", sysLabel("features"), strings.Join(features, ", "))
+		addCore("features", strings.Join(features, ", "))
 	}
 	if info.GPU != nil {
-		fmt.Fprintf(w, "  %s : %s\n", sysLabel("gpu"), firstNonEmpty(info.GPU.Model, "-"))
+		addCore("gpu", firstNonEmpty(info.GPU.Model, "-"))
 	}
-	fmt.Fprintf(w, "  %s : %s (%s/%s)\n", sysLabel("go"), runtime.Version(), runtime.GOOS, runtime.GOARCH)
+	addCore("go", fmt.Sprintf("%s (%s/%s)", runtime.Version(), runtime.GOOS, runtime.GOARCH))
+
+	fmt.Fprintln(w, st.RoundedCard(i18n.T("cli.sysinfo.title"), "", coreRows, 72))
 
 	if platform := info.Platform; platformHasEvidence(platform) {
-		fmt.Fprintf(w, "\n%s\n  %s\n%s\n", line, i18n.T("cli.sysinfo.platformTitle"), line)
+		fmt.Fprint(w, st.SectionBar(i18n.T("cli.sysinfo.platformTitle"), "", 76))
 		if platform.UptimeSeconds > 0 {
 			fmt.Fprintf(w, "  %s : %s\n", sysLabel("uptime"), formatDuration(platform.UptimeSeconds))
 		}
@@ -555,15 +435,15 @@ func writeSysinfoConsole(w io.Writer, info sysinfo.SystemInfo, warnings []string
 	}
 
 	if len(info.Disks) > 0 {
-		fmt.Fprintf(w, "\n%s\n  %s\n%s\n", line, i18n.T("cli.sysinfo.disksTitle"), line)
+		fmt.Fprint(w, st.SectionBar(i18n.T("cli.sysinfo.disksTitle"), "", 76))
 		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, strings.Join([]string{i18n.T("cli.sysinfo.device"), i18n.T("cli.sysinfo.mountpoint"), i18n.T("cli.sysinfo.fs"), i18n.T("cli.sysinfo.total")}, "\t"))
+		fmt.Fprintln(tw, "  "+strings.Join([]string{i18n.T("cli.sysinfo.device"), i18n.T("cli.sysinfo.mountpoint"), i18n.T("cli.sysinfo.fs"), i18n.T("cli.sysinfo.total")}, "\t"))
 		disks := slices.Clone(info.Disks)
 		sort.Slice(disks, func(i, j int) bool { return disks[i].Mountpoint < disks[j].Mountpoint })
 		for _, d := range disks {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", firstNonEmpty(d.Device, "-"), firstNonEmpty(d.Mountpoint, "-"), firstNonEmpty(d.FSType, "-"), formatBytes(d.TotalBytes))
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", firstNonEmpty(d.Device, "-"), firstNonEmpty(d.Mountpoint, "-"), firstNonEmpty(d.FSType, "-"), formatBytes(d.TotalBytes))
 		}
-		tw.Flush()
+		_ = tw.Flush()
 	}
 
 	if len(info.Network.ActiveNames) > 0 {
@@ -573,7 +453,7 @@ func writeSysinfoConsole(w io.Writer, info sysinfo.SystemInfo, warnings []string
 	}
 
 	if len(warnings) > 0 {
-		fmt.Fprintf(w, "\n%s:\n", i18n.T("cli.sysinfo.warnings"))
+		fmt.Fprintf(w, "\n%s:\n", st.Warn(i18n.T("cli.sysinfo.warnings")))
 		for _, warning := range warnings {
 			fmt.Fprintf(w, "  - %s\n", strings.TrimSpace(warning))
 		}
@@ -662,6 +542,16 @@ func saveHistoryReport(value any, tag string) (history.Record, error) {
 	return store.Add(data, tag)
 }
 
+func writeNodeJSON(w io.Writer, value any) int {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(value); err != nil {
+		printErr(err)
+		return 1
+	}
+	return 0
+}
+
 func writeFile(path string, fn func(io.Writer) error) (returnErr error) {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
@@ -706,8 +596,6 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// memorySpeedText renders "2666 MT/s ×2" from whatever SMBIOS evidence exists;
-// empty when neither speed nor channel count is known.
 func memorySpeedText(mem sysinfo.MemoryInfo) string {
 	var parts []string
 	if mem.FreqMHz > 0 {
@@ -735,7 +623,6 @@ func formatBytes(value uint64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(value)/float64(div), "KMGTPE"[exp])
 }
 
-// formatBytesInt64 adapts signed byte counters for formatBytes.
 func formatBytesInt64(value int64) string {
 	if value <= 0 {
 		return "-"
@@ -743,8 +630,6 @@ func formatBytesInt64(value int64) string {
 	return formatBytes(uint64(value))
 }
 
-// formatBytesAmount renders an amount inside a known total: zero stays "0 B"
-// instead of the "-" that standalone unknown-value formatting uses.
 func formatBytesAmount(value uint64) string {
 	if value == 0 {
 		return "0 B"
@@ -752,7 +637,6 @@ func formatBytesAmount(value uint64) string {
 	return formatBytes(value)
 }
 
-// formatDuration renders an uptime in days/hours/minutes.
 func formatDuration(seconds uint64) string {
 	if seconds == 0 {
 		return "-"
@@ -770,7 +654,6 @@ func formatDuration(seconds uint64) string {
 	}
 }
 
-// platformHasEvidence reports whether any platform diagnostic is populated.
 func platformHasEvidence(p sysinfo.PlatformDiagnostics) bool {
 	return p.UptimeSeconds > 0 || p.Load1 > 0 || p.Timezone != "" || p.SwapTotalBytes > 0 ||
 		p.VirtioBalloon != "" || p.KSM != "" || p.TCPCongestion != "" || p.TCPRmemMax > 0 ||

@@ -58,6 +58,25 @@ func updateDashboard(m Model, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "quit":
 			return m, tea.Quit
 		}
+	case "r":
+		return configStart(m)
+	case "p":
+		m.config.cyclePreset(1)
+		return m, nil
+	case "c":
+		m.config.toggleChinaISP()
+		return m, nil
+	case "g":
+		m.config.toggleGlobalSpeed()
+		return m, nil
+	case "d":
+		m.config.cyclePingScope(1)
+		return m, nil
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		if idx := int(msg.String()[0] - '1'); idx < len(m.config.sectionIDs) {
+			m.config.sectionToggle(idx)
+		}
+		return m, nil
 	case "q":
 		return m, tea.Quit
 	}
@@ -148,8 +167,87 @@ func dashboardMenu(m Model, width int) string {
 		lipgloss.NewStyle().Foreground(t.Secondary).Bold(true).Render(langLineLabel(m.langExplicit)) +
 		lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.Tf("tui.dashboard.langCycle", nil))
 	lines = append(lines, langLine)
+	if quick := dashboardQuickLaunchCard(m, width); quick != "" {
+		lines = append(lines, "", quick)
+	}
 
 	return strings.Join(lines, "\n")
+}
+
+func dashboardQuickLaunchCard(m Model, width int) string {
+	if width < 28 {
+		return ""
+	}
+	t := theme.Active
+	zh := i18n.Lang() == "zh-CN"
+	s := m.config
+
+	title := "Quick Launch"
+	presetLbl := "Preset"
+	modLbl := "Modules"
+	hint := "[r] Run Now  ·  [p] Preset  ·  [1-9] Toggle"
+	if zh {
+		title = "快捷体检台"
+		presetLbl = "当前预设"
+		modLbl = "启用模块"
+		hint = "[r] 一键开跑  ·  [p] 切预设  ·  [1-9] 开关项"
+	}
+
+	durStr := formatDuration(estimateCheckupDuration(s, m.historyStats))
+	presetVal := lipgloss.NewStyle().Bold(true).Foreground(t.Success).Render(s.presetDisplayLabel()) +
+		lipgloss.NewStyle().Foreground(t.Muted).Render(fmt.Sprintf(" (%d/%d · ~%s)", s.enabledCount(), len(s.sectionIDs), durStr))
+
+	var chips []string
+	shortNamesZH := []string{"硬件", "网络", "回程", "延迟", "测速", "风控", "连通", "邮局", "解锁"}
+	shortNamesEN := []string{"HW", "Net", "Rte", "Png", "Spd", "IPQ", "Rch", "Mail", "Med"}
+	for i := range s.sectionIDs {
+		name := shortNamesEN[i]
+		if zh {
+			name = shortNamesZH[i]
+		}
+		tag := fmt.Sprintf("%d:%s", i+1, name)
+		if s.sectionGet(i) {
+			chips = append(chips, lipgloss.NewStyle().Foreground(t.Success).Render("✓"+tag))
+		} else {
+			chips = append(chips, lipgloss.NewStyle().Foreground(t.Subtle).Render("·"+tag))
+		}
+	}
+
+	innerW := width - 6
+	if innerW < 18 {
+		innerW = 18
+	}
+	var chipRows []string
+	curRow := ""
+	for _, ch := range chips {
+		cand := ch
+		if curRow != "" {
+			cand = curRow + "  " + ch
+		}
+		if lipgloss.Width(cand) > innerW && curRow != "" {
+			chipRows = append(chipRows, curRow)
+			curRow = ch
+		} else {
+			curRow = cand
+		}
+	}
+	if curRow != "" {
+		chipRows = append(chipRows, curRow)
+	}
+
+	bodyLines := []string{
+		lipgloss.NewStyle().Foreground(t.Muted).Render(presetLbl+": ") + presetVal,
+		lipgloss.NewStyle().Foreground(t.Muted).Render(modLbl + ":"),
+	}
+	bodyLines = append(bodyLines, chipRows...)
+
+	return comp.Card{
+		Title:  title,
+		Body:   strings.Join(bodyLines, "\n"),
+		Footer: truncStr(hint, innerW),
+		Accent: t.Primary,
+		Width:  width - 2,
+	}.Render()
 }
 
 func dashboardSysCard(m Model, width int) string {

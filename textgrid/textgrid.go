@@ -1,6 +1,7 @@
 // Package textgrid renders fixed-width text tables using display-cell
 // alignment. text/tabwriter counts runes, so double-width CJK headers
-// misalign columns; these helpers pad by terminal cells instead.
+// misalign columns; these helpers pad by terminal cells instead, including
+// cells containing ANSI color escape sequences.
 package textgrid
 
 import (
@@ -22,11 +23,11 @@ func Render(headers []string, rows [][]string, gap int) string {
 	cols := len(headers)
 	widths := make([]int, cols)
 	for i, h := range headers {
-		widths[i] = i18n.StringWidth(h)
+		widths[i] = i18n.CellWidth(h)
 	}
 	for _, row := range rows {
 		for i := 0; i < cols && i < len(row); i++ {
-			if w := i18n.StringWidth(row[i]); w > widths[i] {
+			if w := i18n.CellWidth(row[i]); w > widths[i] {
 				widths[i] = w
 			}
 		}
@@ -39,7 +40,7 @@ func Render(headers []string, rows [][]string, gap int) string {
 			if i < len(cells) {
 				cell = cells[i]
 			}
-			parts = append(parts, i18n.PadCells(cell, widths[i]))
+			parts = append(parts, i18n.PadStyledCells(cell, widths[i]))
 		}
 		return strings.TrimRight(strings.Join(parts, strings.Repeat(" ", gap)), " ")
 	}

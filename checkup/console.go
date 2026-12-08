@@ -128,7 +128,7 @@ func WriteConsoleWithOptions(w io.Writer, report CheckupReport, opts ConsoleOpti
 		if _, err := writeSectionBanner(w, SectionMedia); err != nil {
 			return err
 		}
-		if err := writeMediaBody(w, report.Media); err != nil {
+		if err := writeMediaBodyWithOptions(w, report.Media, opts.Verbose); err != nil {
 			return err
 		}
 	}
@@ -180,7 +180,7 @@ func writeRouteBody(w io.Writer, section RouteSection) error {
 		rows = append(rows, []string{
 			defaultText(item.Target.Name, strings.TrimSpace(item.Target.City+" "+item.Target.Carrier)),
 			defaultText(item.ResolvedTarget, "unknown"),
-			RouteLineText(item),
+			formatConsoleRouteLine(w, item),
 			humanRouteConfidence(item.Classification, zh),
 			humanRouteStatus(item, zh),
 		})
@@ -254,7 +254,7 @@ func writePingBodyWithOptions(w io.Writer, section PingSection, verbose bool) er
 		connText := humanPingState(item, zh)
 		rows = append(rows, dropGridColumns([]string{
 			defaultText(item.Name, "-"),
-			formatPingLatencyWithDot(item),
+			formatPingLatencyWithDotStyled(termui.ForWriter(w), item),
 			formatMaybeFloat(item.JitterMs, "ms"),
 			fmt.Sprintf("%.0f%%", item.PacketLoss),
 			connText,
@@ -401,7 +401,7 @@ func writeHumanSpeedRows(w io.Writer, providers []SpeedProviderResult, zh bool) 
 			if ratio > 1 {
 				ratio = 1
 			}
-			dl = termui.Bar(6, ratio) + " " + dl
+			dl = termui.ForWriter(w).Accent(termui.Bar(6, ratio)) + " " + dl
 		}
 		ul := termui.FormatBandwidthMbps(item.UploadMbps)
 		latOrStatus := "✓"
@@ -623,45 +623,160 @@ func humanMailPortState(status string, zh bool) string {
 	}
 }
 
+func formatConsoleRouteLine(w io.Writer, item RouteRun) string {
+	st := termui.ForWriter(w)
+	txt := RouteLineText(item)
+	switch RouteLineTone(item) {
+	case "ok":
+		return st.Good(txt)
+	case "warn":
+		return st.Warn(txt)
+	default:
+		return txt
+	}
+}
+
+func formatPingLatencyWithDotStyled(st termui.Style, item PingResult) string {
+	if item.Status != "ok" {
+		return st.Muted("-")
+	}
+	tone := "good"
+	switch {
+	case item.AvgLatencyMs >= 220 || item.PacketLoss >= 10:
+		tone = "bad"
+	case item.AvgLatencyMs >= 120 || item.PacketLoss > 0:
+		tone = "warn"
+	}
+	val := fmt.Sprintf("%.1f ms", item.AvgLatencyMs)
+	return st.ToneDot(tone) + " " + st.ColorLatencyMs(item.AvgLatencyMs, item.PacketLoss, val)
+}
+
 func writeMediaBody(w io.Writer, section MediaSection) error {
+	return writeMediaBodyWithOptions(w, section, false)
+}
+
+func writeMediaBodyWithOptions(w io.Writer, section MediaSection, verbose bool) error {
 	if err := writeSectionStateIfAbnormal(w, section.SectionState); err != nil {
 		return err
 	}
 	if section.Result == nil {
 		return nil
 	}
+	st := termui.ForWriter(w)
 	zh := i18n.Lang() == "zh-CN"
 	sum := section.Result.Summary
 	if zh {
-		if _, err := fmt.Fprintf(w, "  解锁概览   ● 解锁 %d 项  ·  ◐ 仅自制/受限 %d 项  ·  ○ 未解锁 %d 项\n",
-			sum.Available, sum.Restricted, sum.Blocked); err != nil {
+		if _, err := fmt.Fprintf(w, "  解锁概览   %s 解锁 %d 项  ·  %s 仅自制/受限 %d 项  ·  %s 未解锁 %d 项\n",
+			st.ToneDot("good"), sum.Available,
+			st.ToneDot("warn"), sum.Restricted,
+			st.ToneDot("bad"), sum.Blocked); err != nil {
 			return err
 		}
 	} else {
-		if _, err := fmt.Fprintf(w, "  Summary    ● Available %d  ·  ◐ Restricted %d  ·  ○ Blocked %d\n",
-			sum.Available, sum.Restricted, sum.Blocked); err != nil {
+		if _, err := fmt.Fprintf(w, "  Summary    %s Available %d  ·  %s Restricted %d  ·  %s Blocked %d\n",
+			st.ToneDot("good"), sum.Available,
+			st.ToneDot("warn"), sum.Restricted,
+			st.ToneDot("bad"), sum.Blocked); err != nil {
 			return err
 		}
 	}
 	if len(section.Result.Items) == 0 {
 		return nil
 	}
-	headers := []string{
-		i18n.T("report.checkup.col.service"),
-		i18n.T("report.checkup.col.status"),
-		i18n.T("report.checkup.col.region"),
-		i18n.T("report.checkup.col.note"),
+
+	if verbose {
+		headers := []string{
+			i18n.T("report.checkup.col.service"),
+			i18n.T("report.checkup.col.status"),
+			i18n.T("report.checkup.col.region"),
+			i18n.T("report.checkup.col.note"),
+		}
+		rows := make([][]string, 0, len(section.Result.Items))
+		for _, item := range section.Result.Items {
+			rows = append(rows, []string{
+				defaultText(item.Title, item.ID),
+				humanMediaItemStatus(item, zh),
+				strings.ToUpper(defaultText(item.Region, "-")),
+				defaultText(item.Message, "-"),
+			})
+		}
+		return writeGrid(w, headers, rows)
 	}
-	rows := make([][]string, 0, len(section.Result.Items))
+
+	// Compact multi-column badge grid (3 columns on >=82 width, 2 columns on 54..81, 1 column on <54)
+	termW := textgrid.StdoutWidth(w)
+	cols := 3
+	if termW > 0 && termW < 54 {
+		cols = 1
+	} else if termW > 0 && termW < 82 {
+		cols = 2
+	}
+
+	badges := make([]string, 0, len(section.Result.Items))
 	for _, item := range section.Result.Items {
-		rows = append(rows, []string{
-			defaultText(item.Title, item.ID),
-			humanMediaItemStatus(item, zh),
-			strings.ToUpper(defaultText(item.Region, "-")),
-			defaultText(item.Message, "-"),
-		})
+		badges = append(badges, formatMediaBadgeCell(st, item, zh))
 	}
-	return writeGrid(w, headers, rows)
+
+	colWidths := make([]int, cols)
+	for idx, b := range badges {
+		c := idx % cols
+		if bw := i18n.CellWidth(b); bw > colWidths[c] {
+			colWidths[c] = bw
+		}
+	}
+	sep := "  " + st.Muted("│") + "  "
+	var out strings.Builder
+	for i := 0; i < len(badges); i += cols {
+		out.WriteString("  ")
+		for c := 0; c < cols && i+c < len(badges); c++ {
+			if c > 0 {
+				out.WriteString(sep)
+			}
+			if c+1 < cols && i+c+1 < len(badges) {
+				out.WriteString(i18n.PadStyledCells(badges[i+c], colWidths[c]))
+			} else {
+				out.WriteString(badges[i+c])
+			}
+		}
+		out.WriteByte('\n')
+	}
+	_, err := io.WriteString(w, out.String())
+	return err
+}
+
+func formatMediaBadgeCell(st termui.Style, item MediaServiceResult, zh bool) string {
+	status := mediaItemStatus(item)
+	name := i18n.TruncateCells(defaultText(item.Title, item.ID), 14)
+	reg := strings.ToUpper(strings.TrimSpace(item.Region))
+	switch status {
+	case "available":
+		tag := "✓"
+		if reg != "" && reg != "-" {
+			tag = "[" + reg + "]"
+		}
+		return fmt.Sprintf("%s %-s %s", st.ToneDot("good"), i18n.PadCells(name, 14), st.Good(tag))
+	case "restricted":
+		tag := "自制"
+		if !zh {
+			tag = "Orig"
+		}
+		if reg != "" && reg != "-" {
+			tag += ":" + reg
+		}
+		return fmt.Sprintf("%s %-s %s", st.ToneDot("warn"), i18n.PadCells(name, 14), st.Warn("["+tag+"]"))
+	case "blocked":
+		tag := "未解锁"
+		if !zh {
+			tag = "No"
+		}
+		return fmt.Sprintf("%s %-s %s", st.ToneDot("bad"), i18n.PadCells(name, 14), st.Muted(tag))
+	default:
+		tag := "超时"
+		if !zh {
+			tag = "N/A"
+		}
+		return fmt.Sprintf("%s %-s %s", st.Muted("·"), i18n.PadCells(name, 14), st.Muted(tag))
+	}
 }
 
 func mediaItemStatus(item MediaServiceResult) string {
@@ -700,17 +815,17 @@ func humanMediaItemStatus(item MediaServiceResult, zh bool) string {
 
 func writeSectionBanner(w io.Writer, id SectionID) (int, error) {
 	st := termui.ForWriter(w)
-	header := fmt.Sprintf("\n■ [%s]\n", i18n.SectionLabel(string(id)))
-	return fmt.Fprint(w, st.Section(header))
+	targetW := 80
+	if tw := textgrid.StdoutWidth(w); tw >= 44 && tw < 88 {
+		targetW = tw - 2
+	}
+	return fmt.Fprint(w, st.SectionBar("["+i18n.SectionLabel(string(id))+"]", "", targetW))
 }
 
 func writeSectionState(w io.Writer, state SectionState) error {
 	return writeSectionStateIfAbnormal(w, state)
 }
 
-// writeSectionStateIfAbnormal suppresses redundant "status: ok / message: ..."
-// boilerplate when a section succeeded cleanly, printing diagnostics only when
-// a section failed, partially failed, or was skipped.
 func writeSectionStateIfAbnormal(w io.Writer, state SectionState) error {
 	stLower := strings.ToLower(strings.TrimSpace(state.Status))
 	if stLower == "" || stLower == "ok" {
@@ -727,7 +842,19 @@ func writeSectionStateIfAbnormal(w io.Writer, state SectionState) error {
 }
 
 func writeGrid(w io.Writer, headers []string, rows [][]string) error {
-	_, err := fmt.Fprint(w, textgrid.Render(headers, rows, 2))
+	st := termui.ForWriter(w)
+	styledHeaders := headers
+	if st.Enabled() {
+		styledHeaders = make([]string, len(headers))
+		for i, h := range headers {
+			if strings.Contains(h, "\x1b") {
+				styledHeaders[i] = h
+			} else {
+				styledHeaders[i] = st.Muted(h)
+			}
+		}
+	}
+	_, err := fmt.Fprint(w, textgrid.Render(styledHeaders, rows, 2))
 	return err
 }
 

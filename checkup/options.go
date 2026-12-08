@@ -35,28 +35,30 @@ type PresetSpec struct {
 }
 
 type Options struct {
-	Iterations       int                   `json:"iterations"`
-	Filter           string                `json:"filter,omitempty"`
-	DiskPath         string                `json:"disk_path,omitempty"`
-	Timeout          time.Duration         `json:"timeout,omitempty"`
-	Preset           string                `json:"preset,omitempty"`
-	RoutePresets     []string              `json:"route_presets,omitempty"`
-	PingScope        string                `json:"ping_scope,omitempty"`
-	SpeedProviders   []string              `json:"speed_providers,omitempty"`
-	HardwareTools    []string              `json:"hardware_tools,omitempty"`
-	GeekbenchVersion string                `json:"geekbench_version,omitempty"`
-	Sections         SectionSelector       `json:"sections"`
-	IperfHosts       []string              `json:"iperf_hosts,omitempty"`
-	IPVersion        string                `json:"ip_version,omitempty"`
-	MediaSet         string                `json:"media_set,omitempty"`
-	IPSources        []string              `json:"ip_sources,omitempty"`
-	CatalogSource    string                `json:"catalog_source,omitempty"`
-	CatalogRevision  string                `json:"catalog_revision,omitempty"`
-	CatalogCachePath string                `json:"catalog_cache_path,omitempty"`
-	ResolvedCatalog  *nodecatalog.Manifest `json:"-"`
-	CatalogWarning   string                `json:"-"`
-	NodeIDs          []string              `json:"-"`
-	OnEvent          EventHandler          `json:"-"`
+	Iterations             int           `json:"iterations"`
+	Filter                 string        `json:"filter,omitempty"`
+	DiskPath               string        `json:"disk_path,omitempty"`
+	Timeout                time.Duration `json:"timeout,omitempty"`
+	Preset                 string        `json:"preset,omitempty"`
+	RoutePresets           []string      `json:"route_presets,omitempty"`
+	PingScope              string        `json:"ping_scope,omitempty"`
+	SpeedProviders         []string      `json:"speed_providers,omitempty"`
+	HardwareTools          []string      `json:"hardware_tools,omitempty"`
+	ExplicitHardwareTools  bool          `json:"-"`
+	hardwareToolsDefaulted bool
+	GeekbenchVersion       string                `json:"geekbench_version,omitempty"`
+	Sections               SectionSelector       `json:"sections"`
+	IperfHosts             []string              `json:"iperf_hosts,omitempty"`
+	IPVersion              string                `json:"ip_version,omitempty"`
+	MediaSet               string                `json:"media_set,omitempty"`
+	IPSources              []string              `json:"ip_sources,omitempty"`
+	CatalogSource          string                `json:"catalog_source,omitempty"`
+	CatalogRevision        string                `json:"catalog_revision,omitempty"`
+	CatalogCachePath       string                `json:"catalog_cache_path,omitempty"`
+	ResolvedCatalog        *nodecatalog.Manifest `json:"-"`
+	CatalogWarning         string                `json:"-"`
+	NodeIDs                []string              `json:"-"`
+	OnEvent                EventHandler          `json:"-"`
 	// Redact masks the machine's public IP addresses in the report. The zero
 	// value means redact.Default: reports are redacted unless the caller
 	// explicitly opts out with redact.ModeNone.
@@ -131,7 +133,7 @@ var routePresetSpecs = map[string]RoutePresetSpec{
 	"cstnet": {ID: "cstnet", Name: "科技网", Description: "CSTNET 可验证预置点", Flag: "--cstnet"},
 }
 
-var presetOrder = []string{"full", "quick", "website", "proxy", "mail"}
+var presetOrder = []string{"full", "quick"}
 
 const (
 	PingScopeCore      = "core"
@@ -272,8 +274,8 @@ var presetSpecs = map[string]PresetSpec{
 	"quick": {
 		ID:          "quick",
 		Name:        "Quick VPS",
-		Description: "YABS-like quick run: hardware, network identity, speed, and IP quality.",
-		Sections:    SectionSelector{Hardware: true, NetworkInfo: true, Speed: true, IPQuality: true},
+		Description: "Fast all-around checkup: hardware, network identity, speed, IP quality, and streaming unlock.",
+		Sections:    SectionSelector{Hardware: true, NetworkInfo: true, Speed: true, IPQuality: true, Media: true},
 		IPVersion:   "v4",
 	},
 	"website": {
@@ -431,9 +433,13 @@ func PrepareOptions(opts Options) Options {
 	} else if len(norm.IperfHosts) > 0 && !containsString(norm.SpeedProviders, SpeedProviderIperf3) {
 		norm.SpeedProviders = append(norm.SpeedProviders, SpeedProviderIperf3)
 	}
+	if !opts.hardwareToolsDefaulted && len(opts.HardwareTools) > 0 {
+		norm.ExplicitHardwareTools = true
+	}
 	norm.HardwareTools = catalog.StandardizeHardwareTools(norm.HardwareTools)
 	if norm.Sections.Hardware && len(norm.HardwareTools) == 0 && len(opts.HardwareTools) == 0 {
 		norm.HardwareTools = catalog.DefaultHardwareTools()
+		norm.hardwareToolsDefaulted = true
 	}
 	if !norm.Sections.Hardware {
 		norm.HardwareTools = nil

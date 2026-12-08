@@ -1,16 +1,16 @@
 # CLI 界面: 用法、参数、错误、提示、进度、表格与 sysinfo 标签。
 
 [cli.usage.tagline]
-other = "vmbench — 跨平台 CPU 与网络基准测试工具集"
+other = "vmbench — 跨平台 VPS 硬件、三网线路、IP 质量与流媒体综合体检工具"
 
 [cli.usage.header]
 other = "用法:"
 
 [cli.usage.cmdNoArgs]
-other = "不带参数: 交互式 TUI (勾选清单后开跑)"
+other = "启动交互式 TUI (无终端时自动执行 CLI 全量体检)"
 
 [cli.usage.cmdBench]
-other = "运行基准测试;--preset/--only/--skip 选择 section"
+other = "一键运行全量 9 项体检 (加 -q 运行快速版)"
 
 [cli.usage.cmdTui]
 other = "交互式 TUI 模式"
@@ -37,10 +37,10 @@ other = "对比两份报告"
 other = "按评分基线评估报告"
 
 [cli.usage.cmdShare]
-other = "把报告投影为可粘贴内容并上传"
+other = "上传最近一次报告生成论坛晒单 Markdown 与高清 PNG 卡片"
 
 [cli.usage.cmdHistory]
-other = "管理本地报告历史"
+other = "查看或删除本地历史体检记录"
 
 [cli.usage.cmdUpdate]
 other = "自升级到最新 GitHub 发布版本"
@@ -53,17 +53,18 @@ other = "卸载 vmbench 并清除其历史与数据"
 
 [cli.usage.examples]
 other = """示例:
-  vmbench                            交互式 TUI (同不带参数)
-  vmbench --preset quick             硬件 + 网络信息 + 测速 + IP 质量
-  vmbench --only ping,speed          只跑指定 section
-  vmbench --json-out report.json     硬件测试,JSON 报告写入文件
-  vmbench score report.json          对已保存报告做确定性评估"""
+  vmbench                            打开交互式 TUI 面板
+  vmbench run                        CLI 全量 9 项体检 (默认自动存入本地历史)
+  vmbench run -q                     快速体检 (硬件 + 原生IP + 测速 + IP质量 + 流媒体解锁)
+  vmbench run --share                跑完全量体检并直接生成论坛晒单 Markdown + PNG 卡片
+  vmbench run --only hw              仅测硬件性能 (或 --only media,ip 仅测流媒体与风控)
+  vmbench share                      直接分享最近一次体检报告 (免填路径)"""
 
 [cli.usage.detailHint]
-other = "运行 'vmbench --help' 查看基准测试参数,或 'vmbench mcp serve --help' 查看 MCP 服务参数。"
+other = "运行 'vmbench run --help' 查看体检参数说明。"
 
 [cli.usage.benchDetail]
-other = "运行硬件基准测试;配合 --preset/--only/--skip 运行网络诊断 section。不带 section 选择时仅运行硬件基准。"
+other = "默认执行全量 9 项 VPS 综合体检 (硬件性能、网络与原生IP、三网回程、31省延迟、测速、IP质量、连通性、邮局端口、流媒体与AI解锁)；加 -q/--quick 执行快速全能体检 (~18s)。"
 
 [cli.usage.flags]
 other = "参数:"
@@ -493,6 +494,9 @@ other = "已中断: 部分结果已保留 (报告/历史按请求写入);退出�
 
 [cli.notice.scoreHint]
 other = "提示: vmbench score {{.Path}} 可派生确定性评估 (维度指数、场景匹配、覆盖度)"
+
+[cli.notice.compareUnavailable]
+other = "说明: 当前构建未启用报告对比;可分别对两份报告运行 vmbench score 来对比评估"
 
 [cli.notice.missingHardwareTools]
 other = "提示: 缺少硬件测试工具: {{.Tools}};受影响的工作负载将记录为结构化错误"
@@ -1030,3 +1034,6 @@ other = "错误: 未知的 --ping-scope {{.Value}} (可选: core, provinces, all
 
 [cli.flag.verbose]
 other = "输出完整底层调试列与原始命令参数"
+
+[cli.flag.tag]
+other = "显示在在线分享报告与卡片标题上的机型备注标签（如 'DMIT LAX.Pro.MALIBU'）"

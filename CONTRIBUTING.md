@@ -32,8 +32,8 @@ Thanks for helping improve vmbench. Bug reports, feature ideas, documentation fi
 
 - `run`, `sysinfo`, and core report generation should remain cross-platform.
 - `checkup` network sections may fail in restricted environments, but failures must be written as structured errors instead of crashing.
-- Hardware benchmarks use external tools such as `sysbench`, `fio`, and `openssl`; missing tools should remain structured workload errors.
-- Official source and release archives do not vendor third-party benchmark tools by default. `vmbench tools fetch` opt-in provisions pinned static builds (fio, sysbench) from the separate `tools` release assets into the user cache directory; repinning requires rebuilding via `scripts/build-tools.sh` and updating the SHA-256 pins in `toolbin`. Optional local Linux fallbacks may still be placed in `binaries/`, but that directory is gitignored.
+- Hardware benchmarks use tools such as `sysbench`, `fio`, and `openssl`. Built-in Go workloads are labeled separately when used as a fallback.
+- Official source and release archives do not vendor third-party benchmark tools by default. On Linux, automatic fetching provisions pinned static builds (fio, sysbench) from the separate `tools` release assets into the user cache directory; repinning requires rebuilding via `scripts/build-tools.sh` and updating the SHA-256 pins in `toolbin`. Optional local Linux fallbacks may still be placed in `binaries/`, but that directory is gitignored.
 - CLI JSON output and report schemas should remain compatible unless a breaking change is explicitly intended.
 
 ## Local development
@@ -43,9 +43,9 @@ go test ./...
 go vet ./...
 go build -o vmbench ./cmd/vmbench
 
-./vmbench list
+./vmbench run --help
 ./vmbench sysinfo --json
-./vmbench --filter 'SHA|AES' --iterations 1 --quiet --json /tmp/vmbench.json
+./vmbench run --only hardware --filter 'SHA|AES' --iterations 1 --quiet --no-tools-fetch --json-out /tmp/vmbench.json
 ```
 
 Notes:

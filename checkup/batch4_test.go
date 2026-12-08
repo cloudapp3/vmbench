@@ -104,6 +104,12 @@ func TestRunPingSectionProvincesScopeAndRendering(t *testing.T) {
 			t.Fatalf("markdown missing %q:\n%s", want, md.String())
 		}
 	}
+	summary, details, found := strings.Cut(md.String(), "<details>")
+	if !found || strings.Count(summary, "\n| **") != 5 ||
+		!strings.Contains(summary, "| **综合表现** | 本次无可用数据 |") ||
+		!strings.Contains(details, "<summary>") {
+		t.Fatalf("expected five summary rows and collapsed details:\n%s", md.String())
+	}
 
 	var htmlBuf bytes.Buffer
 	if err := WriteHTML(&htmlBuf, rep); err != nil {

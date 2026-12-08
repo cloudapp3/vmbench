@@ -19,12 +19,9 @@ import (
 
 func runHistory(args []string) int {
 	if len(args) == 0 {
-		printHistoryUsage(os.Stderr)
-		return 2
+		return runHistoryList(nil)
 	}
 	switch args[0] {
-	case "add":
-		return runHistoryAdd(args[1:])
 	case "list", "ls":
 		return runHistoryList(args[1:])
 	case "show":
@@ -41,8 +38,20 @@ func runHistory(args []string) int {
 	case "-h", "--help", "help":
 		printHistoryUsage(os.Stdout)
 		return 0
+	case "add":
+		fmt.Fprintf(os.Stderr, "%s\n\n", i18n.Tf("cli.error.unknownHistoryCommand", map[string]any{"Command": args[0]}))
+		printHistoryUsage(os.Stderr)
+		return 2
 	default:
-		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("cli.error.unknownHistoryCommand", map[string]any{"Command": args[0]}))
+		// Shortcut: `vmbench history <id>` displays the stored record directly if found.
+		if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
+			if store, err := history.Open(""); err == nil {
+				if _, getErr := store.Get(args[0]); getErr == nil {
+					return runHistoryShow(args)
+				}
+			}
+		}
+		fmt.Fprintf(os.Stderr, "%s\n\n", i18n.Tf("cli.error.unknownHistoryCommand", map[string]any{"Command": args[0]}))
 		printHistoryUsage(os.Stderr)
 		return 2
 	}
@@ -51,10 +60,9 @@ func runHistory(args []string) int {
 func printHistoryUsage(w io.Writer) {
 	rows := []string{
 		i18n.T("cli.usage.header"),
-		"  vmbench history add FILE [--tag TAG]",
-		"  vmbench history list",
-		"  vmbench history show ID",
-		"  vmbench history delete ID",
+		"  vmbench history",
+		"  vmbench history <id>",
+		"  vmbench history rm <id>",
 	}
 	if vmbench.FeatureCompare {
 		rows = append(rows, "  vmbench history compare --last N")
@@ -62,62 +70,10 @@ func printHistoryUsage(w io.Writer) {
 	fmt.Fprintln(w, strings.Join(rows, "\n"))
 }
 
-func runHistoryAdd(args []string) int {
-	path, tag, help, err := parseHistoryAddArgs(args)
-	if help {
-		fmt.Fprintln(os.Stdout, "Usage: vmbench history add FILE [--tag TAG]")
-		return 0
-	}
-	if err != nil {
-		printErr(err)
-		return 2
-	}
-	store, err := history.Open("")
-	if err != nil {
-		printErr(err)
-		return 1
-	}
-	record, err := store.AddFile(path, tag)
-	if err != nil {
-		printErr(err)
-		return 1
-	}
-	fmt.Fprintln(os.Stdout, record.ID)
-	return 0
-}
-
-func parseHistoryAddArgs(args []string) (path, tag string, help bool, err error) {
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "-h" || arg == "--help":
-			return "", "", true, nil
-		case arg == "--tag":
-			if i+1 >= len(args) {
-				return "", "", false, fmt.Errorf("--tag requires a value")
-			}
-			i++
-			tag = args[i]
-		case strings.HasPrefix(arg, "--tag="):
-			tag = strings.TrimPrefix(arg, "--tag=")
-		case strings.HasPrefix(arg, "-"):
-			return "", "", false, fmt.Errorf("unknown flag %q", arg)
-		case path == "":
-			path = arg
-		default:
-			return "", "", false, fmt.Errorf("history add accepts exactly one report file")
-		}
-	}
-	if path == "" {
-		return "", "", false, fmt.Errorf("history add requires a report file")
-	}
-	return path, tag, false, nil
-}
-
 func runHistoryList(args []string) int {
 	if len(args) > 0 {
 		if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-			fmt.Fprintln(os.Stdout, "Usage: vmbench history list")
+			fmt.Fprintln(os.Stdout, "Usage: vmbench history")
 			return 0
 		}
 		fmt.Fprintln(os.Stderr, i18n.T("cli.error.historyListNoArgs"))
@@ -144,7 +100,7 @@ func runHistoryList(args []string) int {
 
 func runHistoryShow(args []string) int {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(os.Stdout, "Usage: vmbench history show ID")
+		fmt.Fprintln(os.Stdout, "Usage: vmbench history [show] <id>")
 		return 0
 	}
 	if len(args) != 1 {
@@ -173,7 +129,7 @@ func runHistoryShow(args []string) int {
 
 func runHistoryDelete(args []string) int {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(os.Stdout, "Usage: vmbench history delete ID")
+		fmt.Fprintln(os.Stdout, "Usage: vmbench history rm <id>")
 		return 0
 	}
 	if len(args) != 1 {

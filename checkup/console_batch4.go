@@ -7,6 +7,7 @@ import (
 
 	"github.com/cloudapp3/vmbench/bench/netio"
 	"github.com/cloudapp3/vmbench/i18n"
+	"github.com/cloudapp3/vmbench/internal/termui"
 	"github.com/cloudapp3/vmbench/textgrid"
 )
 
@@ -30,12 +31,28 @@ func formatCompactProvinceCell(cell *netio.ProvinceCellResult) string {
 	return fmt.Sprintf("%.0fms", cell.AvgLatencyMs)
 }
 
+func formatColoredProvinceCell(st termui.Style, cell *netio.ProvinceCellResult, compact bool) string {
+	var raw string
+	if compact {
+		raw = formatCompactProvinceCell(cell)
+	} else {
+		raw = formatProvinceCell(cell)
+	}
+	if cell == nil || cell.Status != "ok" {
+		return st.Muted(raw)
+	}
+	return st.ColorLatencyMs(cell.AvgLatencyMs, cell.PacketLoss, raw)
+}
+
 func formatProvinceTriplet(row netio.ProvinceMatrixRow) string {
-	return fmt.Sprintf("%s / %s / %s",
-		formatCompactProvinceCell(row.CT),
-		formatCompactProvinceCell(row.CU),
-		formatCompactProvinceCell(row.CM),
-	)
+	return formatProvinceTripletStyled(termui.Style{}, row)
+}
+
+func formatProvinceTripletStyled(st termui.Style, row netio.ProvinceMatrixRow) string {
+	sep := st.Muted(" / ")
+	return formatColoredProvinceCell(st, row.CT, true) + sep +
+		formatColoredProvinceCell(st, row.CU, true) + sep +
+		formatColoredProvinceCell(st, row.CM, true)
 }
 
 func provinceDisplayName(row netio.ProvinceMatrixRow) string {
@@ -62,43 +79,47 @@ func writeProvinceMatrix(w io.Writer, matrix *netio.ProvincePingMatrix, width in
 	if matrix == nil || len(matrix.Rows) == 0 {
 		return nil
 	}
+	st := termui.ForWriter(w)
 	zh := i18n.Lang() == "zh-CN"
 
-	// 1. Top nationwide 3-carrier average line
+	// 1. Top nationwide 3-carrier average line with semantic latency tint on TTY
 	var avgParts []string
 	if v, ok := matrix.CarrierAvgMs["ct"]; ok && v > 0 {
+		val := st.ColorLatencyMs(v, 0, fmt.Sprintf("%.1f ms", v))
 		if zh {
-			avgParts = append(avgParts, fmt.Sprintf("电信均值 %.1f ms", v))
+			avgParts = append(avgParts, "电信均值 "+val)
 		} else {
-			avgParts = append(avgParts, fmt.Sprintf("CT avg %.1f ms", v))
+			avgParts = append(avgParts, "CT avg "+val)
 		}
 	}
 	if v, ok := matrix.CarrierAvgMs["cu"]; ok && v > 0 {
+		val := st.ColorLatencyMs(v, 0, fmt.Sprintf("%.1f ms", v))
 		if zh {
-			avgParts = append(avgParts, fmt.Sprintf("联通均值 %.1f ms", v))
+			avgParts = append(avgParts, "联通均值 "+val)
 		} else {
-			avgParts = append(avgParts, fmt.Sprintf("CU avg %.1f ms", v))
+			avgParts = append(avgParts, "CU avg "+val)
 		}
 	}
 	if v, ok := matrix.CarrierAvgMs["cm"]; ok && v > 0 {
+		val := st.ColorLatencyMs(v, 0, fmt.Sprintf("%.1f ms", v))
 		if zh {
-			avgParts = append(avgParts, fmt.Sprintf("移动均值 %.1f ms", v))
+			avgParts = append(avgParts, "移动均值 "+val)
 		} else {
-			avgParts = append(avgParts, fmt.Sprintf("CM avg %.1f ms", v))
+			avgParts = append(avgParts, "CM avg "+val)
 		}
 	}
 	summaryTail := strings.Join(avgParts, " · ")
 	if summaryTail != "" {
 		summaryTail = " — " + summaryTail
 	}
-	if _, err := fmt.Fprintf(w, "\n  [%s · %s · %dB · %d/%d]%s\n",
+	tag := fmt.Sprintf("[%s · %s · %dB · %d/%d]",
 		i18n.T("report.ping.provinceTitle"),
 		strings.ToUpper(defaultText(matrix.IPFamily, "v4")),
 		matrix.PayloadBytes,
 		matrix.OKCells,
 		matrix.TotalCells,
-		summaryTail,
-	); err != nil {
+	)
+	if _, err := fmt.Fprintf(w, "\n  %s%s\n", st.Bold(tag), summaryTail); err != nil {
 		return err
 	}
 
@@ -116,15 +137,20 @@ func writeProvinceMatrix(w io.Writer, matrix *netio.ProvincePingMatrix, width in
 		rows := make([][]string, 0, len(matrix.Rows))
 		for _, r := range matrix.Rows {
 			if verbose {
-				rows = append(rows, []string{provinceDisplayName(r), formatProvinceCell(r.CT),
-					formatProvinceCell(r.CU), formatProvinceCell(r.CM), r.DominantProtocol()})
+				rows = append(rows, []string{
+					provinceDisplayName(r),
+					formatColoredProvinceCell(st, r.CT, false),
+					formatColoredProvinceCell(st, r.CU, false),
+					formatColoredProvinceCell(st, r.CM, false),
+					r.DominantProtocol(),
+				})
 				continue
 			}
 			rows = append(rows, []string{
 				provinceDisplayName(r),
-				formatCompactProvinceCell(r.CT),
-				formatCompactProvinceCell(r.CU),
-				formatCompactProvinceCell(r.CM),
+				formatColoredProvinceCell(st, r.CT, true),
+				formatColoredProvinceCell(st, r.CU, true),
+				formatColoredProvinceCell(st, r.CM, true),
 			})
 		}
 		return writeGrid(w, headers, rows)
@@ -132,11 +158,12 @@ func writeProvinceMatrix(w io.Writer, matrix *netio.ProvincePingMatrix, width in
 
 	// Standard/Wide terminal & Markdown: 2-Column Side-by-Side Matrix (<= 5 columns!)
 	// Cuts vertical height in half (31 provinces -> 16 compact rows).
+	divider := st.Muted("│")
 	var headers []string
 	if zh {
-		headers = []string{"省份", "电信 / 联通 / 移动", "│", "省份", "电信 / 联通 / 移动"}
+		headers = []string{"省份", "电信 / 联通 / 移动", divider, "省份", "电信 / 联通 / 移动"}
 	} else {
-		headers = []string{"Province", "CT / CU / CM", "│", "Province", "CT / CU / CM"}
+		headers = []string{"Province", "CT / CU / CM", divider, "Province", "CT / CU / CM"}
 	}
 	half := (len(matrix.Rows) + 1) / 2
 	rows := make([][]string, 0, half)
@@ -147,12 +174,12 @@ func writeProvinceMatrix(w io.Writer, matrix *netio.ProvincePingMatrix, width in
 		if j := i + half; j < len(matrix.Rows) {
 			right := matrix.Rows[j]
 			rightProv = provinceDisplayName(right)
-			rightVals = formatProvinceTriplet(right)
+			rightVals = formatProvinceTripletStyled(st, right)
 		}
 		rows = append(rows, []string{
 			provinceDisplayName(left),
-			formatProvinceTriplet(left),
-			"│",
+			formatProvinceTripletStyled(st, left),
+			divider,
 			rightProv,
 			rightVals,
 		})
@@ -295,18 +322,18 @@ func formatDBUsagePair(db netio.IPDatabaseAssessment) string {
 	return a + " / " + c
 }
 
-func humanizeDBScoreCell(db netio.IPDatabaseAssessment, zh bool) string {
+func humanizeDBScoreCellStyled(st termui.Style, db netio.IPDatabaseAssessment, zh bool) string {
 	if db.Status == "not_listed" {
 		if zh {
-			return "· 未收录"
+			return st.Muted("· 未收录")
 		}
-		return "· Not listed"
+		return st.Muted("· Not listed")
 	}
 	if db.Status != "ok" {
 		if zh && db.Status == "rate_limited" {
-			return "· 接口限流"
+			return st.Muted("· 接口限流")
 		}
-		return "· " + db.Status
+		return st.Muted("· " + db.Status)
 	}
 	raw := strings.TrimSpace(db.Score)
 	if !zh {
@@ -314,30 +341,34 @@ func humanizeDBScoreCell(db netio.IPDatabaseAssessment, zh bool) string {
 	}
 	switch strings.ToLower(raw) {
 	case "clean":
-		return "● 正常"
+		return st.ToneDot("good") + " 正常"
 	case "datacenter", "hosting":
-		return "◐ 机房段"
+		return st.ToneDot("warn") + " 机房段"
 	case "anonymous":
-		return "◐ 匿名/代理标记"
+		return st.ToneDot("warn") + " 匿名/代理标记"
 	case "proxy":
-		return "◐ 代理标记"
+		return st.ToneDot("warn") + " 代理标记"
 	case "0 attacks":
-		return "● 0 次攻击举报"
+		return st.ToneDot("good") + " 0 次攻击举报"
 	}
 	if strings.HasSuffix(raw, " attacks") {
 		n := strings.TrimSuffix(raw, " attacks")
-		return "◐ " + n + " 次攻击记录"
+		return st.ToneDot("warn") + " " + n + " 次攻击记录"
 	}
 	if strings.Contains(raw, "/100") {
-		dot := "● "
+		tone := "good"
 		if db.RiskLevel == "medium" {
-			dot = "◐ "
+			tone = "warn"
 		} else if db.RiskLevel == "high" || db.RiskLevel == "very_high" {
-			dot = "○ "
+			tone = "bad"
 		}
-		return dot + humanizeScamScore(raw, true)
+		return st.ToneDot(tone) + " " + st.ToneText(tone, humanizeScamScore(raw, true))
 	}
-	return defaultText(raw, "● 正常")
+	return defaultText(raw, st.ToneDot("good")+" 正常")
+}
+
+func humanizeDBScoreCell(db netio.IPDatabaseAssessment, zh bool) string {
+	return humanizeDBScoreCellStyled(termui.Style{}, db, zh)
 }
 
 // WriteIPQualityMultiDB renders usage classifications and provider evidence.
@@ -345,11 +376,12 @@ func WriteIPQualityMultiDB(w io.Writer, result *netio.IPQualityResult) error {
 	if result == nil {
 		return nil
 	}
+	st := termui.ForWriter(w)
 	zh := i18n.Lang() == "zh-CN"
 	if u := result.Usage; u != nil && (u.ASNType != netio.IPUsageUnknown || u.CompanyType != netio.IPUsageUnknown) {
-		dot := "●"
+		dot := st.ToneDot("good")
 		if !u.Consistent {
-			dot = "◐"
+			dot = st.ToneDot("warn")
 		}
 		if _, err := fmt.Fprintf(w, "  %s   %s %s = %s · %s = %s [%s]\n",
 			i18n.T("report.ipUsage.label"),
@@ -385,7 +417,7 @@ func WriteIPQualityMultiDB(w io.Writer, result *netio.IPQualityResult) error {
 		for _, db := range visibleDBs {
 			rows = append(rows, []string{
 				db.Database,
-				humanizeDBScoreCell(db, zh),
+				humanizeDBScoreCellStyled(st, db, zh),
 				formatDBUsagePair(db),
 				formatDBFactors(db),
 				defaultText(db.CountryCode, "-"),
@@ -401,14 +433,14 @@ func WriteIPQualityMultiDB(w io.Writer, result *netio.IPQualityResult) error {
 		if !zh {
 			lbl = "  Blacklists "
 		}
-		if _, err := fmt.Fprintf(w, "%s ○ %s\n", lbl, strings.Join(rf.ExternalBlacklists, ", ")); err != nil {
+		if _, err := fmt.Fprintf(w, "%s %s %s\n", lbl, st.ToneDot("bad"), st.Bad(strings.Join(rf.ExternalBlacklists, ", "))); err != nil {
 			return err
 		}
 	} else if result.RiskSummary != nil && result.RiskSummary.DNSBLSupported && result.RiskSummary.DNSBLListedCount == 0 {
 		if zh {
-			_, _ = fmt.Fprintln(w, "  邮件黑名单 ● Spamhaus / SpamCop / SORBS 三大核心库均未命中")
+			_, _ = fmt.Fprintf(w, "  邮件黑名单 %s Spamhaus / SpamCop / SORBS 三大核心库均未命中\n", st.ToneDot("good"))
 		} else {
-			_, _ = fmt.Fprintln(w, "  DNSBL      ● Clean across Spamhaus / SpamCop / SORBS")
+			_, _ = fmt.Fprintf(w, "  DNSBL      %s Clean across Spamhaus / SpamCop / SORBS\n", st.ToneDot("good"))
 		}
 	}
 	return nil

@@ -141,13 +141,13 @@ Linux 默认集中的 `sysbench` 内存 workload 拆为顺序读带宽、顺序�
 
 1. `PATH`
 2. Linux 下检查**解析后的 vmbench 可执行文件相邻位置**：`<exe-dir>/binaries/<tool>_<arch>`，其次 `<exe-dir>/<tool>_<arch>`
-3. Linux 下检查用户缓存目录 `os.UserCacheDir()/vmbench/binaries/<tool>_<arch>`（`vmbench tools fetch` 的安装位置）
+3. Linux 下检查用户缓存目录 `os.UserCacheDir()/vmbench/binaries/<tool>_<arch>`（固定版本工具的自动下载目录）
 4. 工具缺失时写入结构化 `error`
 
 当前工作目录中的 `binaries/` 不参与工具发现。官方源码与 release 主包默认不内置第三方 benchmark 二进制，避免许可证和可追溯性风险；取而代之的是两层下载机制，资产同源：本仓库稳定 `tools` release tag 的独立静态构建（当前为 fio 与 sysbench，Linux amd64/arm64），下载流按 `toolbin` 包内编译期 SHA-256 pin 校验，失败 fail-closed，安装到用户缓存目录且不改动系统软件包：
 
 1. **启动前自动下载**（`toolbin.Ensure`，CLI 与 TUI 共用）：预检发现缺失且可下载的工具时，在 run/checkup 启动前自动下载（整趟 45s 预算，单工具失败继续下一个，全部结果在输出/toast 中披露）。下载失败或被关闭（`--no-tools-fetch`、`VMBENCH_NO_TOOLS_FETCH`）时回退为仅提示——受影响 workload 记结构化 `error`，退出码不受影响。`VMBENCH_TOOLS_URL` 可指定镜像 base。
-2. **手动 `vmbench tools fetch`**：显式下载到用户缓存（`--dest` 可改），`--url`/`VMBENCH_TOOLS_URL` 镜像，适合预装与离线排查。
+2. **纯 Go 兜底**：默认硬件工具不可用时，对应维度可由 `bench/builtin` 提供带来源标注的测量。
 
 资产由 `scripts/build-tools.sh` 从 pin 版上游源码构建，升级需重建资产并同步更新 pin；许可证与源码提供义务见 `docs/THIRD-PARTY.md`。
 
@@ -175,7 +175,7 @@ Linux 默认集中的 `sysbench` 内存 workload 拆为顺序读带宽、顺序�
 
 加载模式为 `embedded`、`auto`、显式 JSON path。默认 `embedded` 保证离线确定性；`auto` 每次 best-effort HTTPS 拉取（镜像链顺序尝试、共享 5s 超时、非最后镜像 2s 软帽、严格 schema 校验），成功即用并原子写 cache 作离线兜底，一切失败静默回退 cache→embedded。`--node-revision` 是精确 pin，任何候选 revision 不匹配都会在 probe 前失败。过期 snapshot 产生 warning，但不会静默替换数据。报告中的 source 规范化为 `embedded|auto|remote|path`（`remote` 表示本次拉取成功），真实本地路径只出现在管理 CLI 的 `path` 字段，避免泄露 home path。
 
-`auto` 的信任根是 HTTPS（TLS）+ 严格 schema decoder，与 ECS 融合怪的分发模式相同：镜像链（`DefaultManifestURLs`：raw.githubusercontent → jsDelivr → gh-proxy → spiritlhl CDN）只是分发端点，前缀代理被恶意替换内容的影响面限于测试目标指向（无代码执行、无凭据泄露，且 schema 校验兜底结构）。需要端到端强保证时用 `vmbench nodes update`：它要求调用方显式提供 Ed25519 trust root 和 detached signature，签名覆盖 manifest 精确字节，通过后原子写入 user cache（Unix mode `0600`）。`nodes verify` 可只验证 schema/revision，也可验证 detached signature；`nodes health` 对 HTTP/DNS/TCP endpoint 做有界并发可用性检查并保留逐节点错误。当前 embedded snapshot 覆盖全球 download，以及广州/北京/上海/成都、三网、CERNET、CSTNET 和 IPv6 route/ping 证据。
+`auto` 的信任根是 HTTPS（TLS）+ 严格 schema decoder，与 ECS 融合怪的分发模式相同：镜像链（`DefaultManifestURLs`：raw.githubusercontent → jsDelivr → gh-proxy → spiritlhl CDN）只是分发端点，前缀代理被恶意替换内容的影响面限于测试目标指向（无代码执行、无凭据泄露，且 schema 校验兜底结构）。需要端到端强保证时可调用 `nodecatalog.Update`：它要求调用方显式提供 Ed25519 trust root 和 detached signature，签名覆盖 manifest 精确字节，通过后原子写入 user cache（Unix mode `0600`）。`nodecatalog.Verify` 可单独验证 detached signature。当前 embedded snapshot 覆盖全球 download，以及广州/北京/上海/成都、三网、CERNET、CSTNET 和 IPv6 route/ping 证据。
 
 ## Self-Update
 
@@ -321,7 +321,7 @@ Mail Compare 只比较 `status=open` 的成功连接延迟；`refused/timeout/er
 
 | Provider | 协议 | 端点 |
 |----------|------|------|
-| `bench_hub`（首选） | raw body POST，响应体即 URL | `https://bench.bestcheapvps.org/api/v1/share`（`VMBENCH_HUB_URL` 可覆盖） |
+| `bench_hub`（首选） | JSON POST，回执包含页面与卡片 URL、验真状态 | `https://vpshub.bestcheapvps.org/api/bench/report`（`VMBENCH_SHARE_URL` 或 `VMBENCH_HUB_URL` 可覆盖） |
 | `dpaste` | form POST（content/lexer=text/format=json/expiry_days=365），JSON 响应取 `url` | `https://dpaste.org/api/` |
 | `0x0` | multipart `file` 字段，响应体即 URL | `https://0x0.st` |
 | `paste_rs` | raw body POST，响应体即 URL | `https://paste.rs` |
@@ -329,7 +329,9 @@ Mail Compare 只比较 `status=open` 的成功连接延迟；`refused/timeout/er
 
 默认链按表格顺序尝试前四家。网络错误、HTTP 5xx、403、429 和首选服务的 404 进入下一家。其他 4xx、不可解析响应和超限响应结束尝试。逐家 `Attempt` 记录供 stderr 汇总。MCP v1 不暴露 share 工具。
 
-`webviewer/` 提供 `vmbench serve-share` 和独立 `vmbench-hub` 共用的 HTTP handler。结构化 JSON 会在服务端再次脱敏，再渲染卡片并提供 Markdown 和 JSON 下载。Markdown 输入会直接作为文本报告保存，依赖客户端脱敏。
+CLI 随测分享在测前向 `/api/bench/init` 请求会话。上传 VPSHub 时用 `X-VMBench-Session` 传会话令牌，用 `X-VMBench-Tag` 传机型标签。令牌只用于 VPSHub 适配器。
+
+`webviewer/` 提供独立 `vmbench-hub` 的 HTTP handler。结构化 JSON 会在服务端再次脱敏，再渲染卡片并提供 Markdown 和 JSON 下载。Markdown 输入会直接作为文本报告保存，依赖客户端脱敏。
 
 `vmbench checkup` 与根命令共用参数解析。CLI 终端输出可通过 `--verbose` 展开诊断，机器仍读取原始 JSON。控制台、Markdown、TUI 和 WebViewer 共用体检摘要，硬件档位和单位换算只在渲染时应用。随测 `--share` 与 TUI 分享在同一回退链内为 `bench_hub` 选择 JSON，为文本服务选择 Markdown。
 

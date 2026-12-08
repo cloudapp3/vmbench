@@ -16,7 +16,7 @@ vmbench 是给买 VPS、比 VPS、晒 VPS 的人准备的一键体检工具，�
 - **怎么分享报告？** — 默认掩盖本机公网 IPv4/IPv6，只有显式使用分享命令、`--share` 或在 TUI 确认后才会上传
 - **会把机器搞乱吗？** — 不会：静态 fio/sysbench 装进用户缓存，不碰系统软件包，`vmbench uninstall` 一键全清
 
-TUI、CLI、MCP 三个入口共用同一套规范化配置。vmbench 只输出原始指标和结构化失败信息，绝不编造总分；可选的 `vmbench score` 命令基于版本化基线做确定性评估（维度指数、场景匹配度、覆盖度披露），原始测量永远是唯一事实来源。输出：console / JSON / HTML / 论坛直贴 markdown，界面与报告支持简体中文和英文，跑在 Linux、macOS、Windows 上。
+TUI、CLI、MCP 三个入口共用同一套规范化配置。报告保留原始测量和结构化失败信息。输出支持终端、JSON、HTML 和论坛 Markdown，界面与报告提供简体中文和英文，可在 Linux、macOS、Windows 上运行。
 
 English README: [docs/README.en.md](docs/README.en.md) · 文档：[能力全览](docs/capabilities.md) · [产品说明](docs/product.md) · [技术栈](docs/tech-stack.md) · [变更记录](docs/CHANGELOG.md)
 
@@ -31,18 +31,18 @@ VMBENCH_BIN_DIR="$(
   curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash -s -- --print-install-dir
 )" && export PATH="$VMBENCH_BIN_DIR:$PATH"
 
-vmbench                          # 交互式 TUI：勾选要测的项目，回车开跑
-vmbench --json-out report.json       # 纯硬件跑分（默认行为）
-vmbench --preset full            # 完整体检：九个 section 全跑（TUI 默认全选的等价物）
-vmbench checkup --preset quick --lang zh-CN # 硬件、网络信息、测速与 IP 质量
-vmbench --preset proxy           # 代理 / 解锁场景：线路、延迟、速度、IP 质量、解锁、可达性
-vmbench --markdown report.md     # 论坛直贴报告 — 公网 IP 已脱敏
-vmbench score report.json        # 确定性评估（维度指数、场景匹配、覆盖度）
-vmbench share report.json --dry-run  # 先预览脱敏后的 paste，去掉 --dry-run 再上传
+vmbench                          # 交互式 TUI 面板（无 TTY 时自动执行 CLI 全量体检）
+vmbench run                      # CLI 全量 9 项体检（硬件 + 网络 + 回程 + 延迟 + 测速 + IP质量 + 流媒体解锁）
+vmbench run -q                   # 快速体检（硬件 + 网络身份 + 测速 + IP质量 + 流媒体解锁）
+vmbench run --share              # 跑完全量体检并直接生成论坛晒单 Markdown 与高清 PNG 卡片
+vmbench run --only hw            # 仅跑硬件性能测试（或 --only media,ip 仅测流媒体与风控）
+vmbench sysinfo                  # 1 秒查看硬件参数与 Balloon/KSM 虚拟化超售底细
+vmbench share                    # 直接上传最近一次体检报告生成晒单链接（加 --dry-run 本地预览）
+vmbench history                  # 查看或删除本地历史体检记录
 vmbench update                   # 从 GitHub Releases 自更新
 ```
 
-完整体检先测硬件，再并行跑延迟、回程和 IP 质量等诊断，最后跑带宽，避免带宽测试抬高延迟。可在同一台机器用 `time vmbench checkup --preset proxy --lang zh-CN` 对比耗时。
+完整体检先测硬件，再并行跑延迟、回程和 IP 质量等诊断，最后跑带宽，避免带宽测试抬高延迟。
 
 ## 安装
 
@@ -85,18 +85,13 @@ vmbench update --check --json    # 供脚本使用的结构化状态
 
 | 命令 | 说明 |
 |------|------|
-| `vmbench` | 交互式 TUI（无参数时）——带参数时直接执行测评 |
-| `vmbench [flags]` | 执行测评：默认只跑硬件，preset / only / skip 选择体检 section |
-| `vmbench nodes <command>` | 列出 / 校验 / 更新 / 健康检查版本化节点目录 |
-| `vmbench mcp serve [--transport stdio]` | 以 MCP stdio 把 vmbench 工具暴露给 LLM 客户端 |
-| `vmbench list` | 列出可用 workload |
-| `vmbench sysinfo [--json]` | 查看系统信息 |
-| `vmbench score <report.json\|->` | 基于版本化评分基线，从报告派生确定性评估（输出覆盖率 / 置信度百分比与来源回链；基线未校准时明确标注 provisional） |
-| `vmbench share <report.json\|->` | 把已保存报告投影成脱敏 paste 并上传到显式选择的 provider |
-| `vmbench score --last` / `vmbench share --last` | 评估或分享最近一份本地历史报告 |
-| `vmbench serve-share` | 运行报告分享服务 |
-| `vmbench history <command>` | 增加 / 列出 / 查看 / 删除本地报告 |
+| `vmbench` | 启动交互式 TUI（无交互终端时自动运行 CLI 全量体检） |
+| `vmbench run [flags]` | 一键运行全量 9 项体检（加 `-q` 运行快速体检，默认自动保存本地历史） |
+| `vmbench sysinfo [--json]` | 查看硬件配置与虚拟化超售底细 |
+| `vmbench share [report.json]` | 默认直接分享最近一次体检报告（也可指定历史 JSON 文件） |
+| `vmbench history [id \| rm <id>]` | 列出、查看或删除本地历史体检记录 |
 | `vmbench update [--check] [--version TAG]` | 从 GitHub Releases 自更新（SHA-256 校验） |
+| `vmbench uninstall [--yes]` | 干净卸载 vmbench 并清理本地缓存与历史数据 |
 | `vmbench version` | 查看版本 |
 
 ## 常用参数
@@ -108,7 +103,7 @@ vmbench update --check --json    # 供脚本使用的结构化状态
 | `--hardware-tool` | 平台默认 | sysbench、openssl、fio、dd、stream、mbw、geekbench、winsat、builtin 或 all |
 | `--disk-path` | 临时目录 | 磁盘测试目录。可传逗号分隔的多路径，或用 `auto` 选择可写挂载点 |
 | `--geekbench-version` | 自动 | 固定 Geekbench `4`、`5` 或 `6` |
-| `--preset` | — | 场景预设：`full`、`quick`、`website`、`proxy`、`mail` |
+| `--preset` | `full` | 常用预设：`full`、`quick`（也可用 `-q`） |
 | `--verbose` | 关闭 | 展开终端诊断明细，包括硬件工具原始命令和来源状态 |
 | `--only` / `--skip` | — | 选择或跳过 section |
 | `--ip-version` | v4 | `v4`、`v6` 或 `dual` |
@@ -123,17 +118,18 @@ vmbench update --check --json    # 供脚本使用的结构化状态
 | `--json-out` / `--html` / `--markdown` | — | 导出 JSON / HTML / 论坛直贴 markdown 报告到文件（旧拼写 `--json PATH` 仍可用，会打印弃用提示） |
 | `--quiet` | false | 关闭进度输出 |
 | `--auto-swap` | false | （Linux）geekbench 低内存运行：免确认创建临时 swapfile，结束后移除 |
-| `--save-history` | false | 报告存入本地历史（`--history-tag` 打标签） |
+| `--tag` | — | 为本地历史和分享报告添加标签 |
+| `--no-history` | false | 禁用自动保存本地历史 |
 | `--share` | false | 跑完上传并输出分享链接，支持 `--share-provider` 和 `--share-endpoint` |
 | `--lang` | auto | `en` 或 `zh-CN`（也支持 `VMBENCH_LANG`） |
 
-不带 `--preset` / `--only` / `--skip` 时只跑硬件；网络 section 通过 preset 或显式选择启用。生效选择恰好只有 `hardware` section 时产出 benchmark（run）报告——等价 v0.8.0 之前的 `vmbench run`——否则产出综合体检报告。完整参数表：`vmbench --help` 或[能力全览](docs/capabilities.md)。
+默认运行完整体检。可用 `--only hardware` 只跑硬件。未选预设或模块时，指定 `--filter`、`--hardware-tool` 等硬件专用参数也会选择硬件模式。仅选硬件时生成基准报告，其余组合生成综合体检报告。常用参数见 `vmbench --help`。
 
 退出码：`0` 全部成功 · `1` 没有产出可用报告 · `2` 用法 / 参数错误 · `3` 报告已写出但部分 workload 失败 · `130` Ctrl+C / SIGTERM 中断（已写出的部分报告保留）。
 
 报告默认脱敏：本机公网 IPv4/IPv6 在所有出口（console、JSON、HTML、markdown、历史、TUI、MCP）被一致替换为文档保留段占位地址（`203.0.113.x`、`2001:db8::x`），内嵌该地址的 BGP/CIDR 网段与反向 DNSBL 标签一并替换；内网 IP、hostname、路由 hop、远端节点 IP 保留。`--redact none` 退出脱敏（CLI 会打印分享警告）；TUI 与 MCP 恒为脱敏。
 
-`--markdown report.md` 导出论坛直贴版式：每个 section 一个二级标题 + 围栏代码块内的 textgrid 等宽表格（任何渲染器下 CJK 不乱版式），流媒体折叠为每区域计数 + 仅异常项，头部带溯源行（版本、UTC 时间、catalog revision）。与 JSON/HTML 同源同脱敏，不嵌评分。
+`--markdown report.md` 导出论坛直贴版式。顶部是五项体检摘要，各分项原始表格默认折叠，头部带溯源行（版本、UTC 时间、catalog revision）。与 JSON/HTML 同源同脱敏。
 
 ## 分享（share）
 
@@ -142,16 +138,16 @@ vmbench update --check --json    # 供脚本使用的结构化状态
 ```bash
 vmbench share report.json --dry-run           # 打印 payload 与脱敏清单，零网络
 vmbench share report.json                     # 依次尝试 bench_hub、dpaste、0x0、paste_rs
-vmbench share --last                          # 分享最近一份本地历史报告
-vmbench --preset full --share                 # 体检结束后分享
+vmbench share --last --tag "我的机型"            # 分享最近一份本地历史报告
+vmbench --preset full --tag "我的机型" --share   # 开测时握手，体检结束后分享
 vmbench share report.json --provider 0x0      # 显式指定 provider 或 fallback 链
 vmbench share report.json --format json       # 改传脱敏后的报告 JSON
 vmbench share report.json --save-payload out.md    # 保存一份与上传字节完全一致的副本
 ```
 
-默认上传客户端脱敏后的 Markdown。`--format json` 上传结构化报告，分享服务会再次脱敏并生成卡片。CLI 会在上传前打印脱敏清单，`--dry-run` 可离线预览。`--redact none` 会保留真实地址并打印警告。`--media full` 展开全部流媒体服务。
+默认向 VPSHub 上传脱敏 JSON，回退到文本服务时发送 Markdown。VPSHub 回执包含验真状态、中英文报告和 PNG 长图。CLI 输出 NodeSeek Markdown 和 HostLoc BBCode，交互终端可通过 OSC 52 复制。分享旧文件没有开测会话。CLI 会在上传前打印脱敏清单，`--dry-run` 可离线预览。`--redact none` 禁用客户端脱敏并打印警告。`--media full` 展开全部流媒体服务。
 
-默认链为 `bench_hub,dpaste,0x0,paste_rs`。网络错误、HTTP 5xx、403 或 429 会进入下一家，首选服务的 HTTP 404 也会触发回退。`VMBENCH_HUB_URL` 可覆盖首选上传 URL。选择 `custom` 时需要用 `--share-endpoint` 提供 HTTPS 地址。上传体积上限为 512 KiB。
+默认链为 `bench_hub,dpaste,0x0,paste_rs`。网络错误、HTTP 5xx、403 或 429 会进入下一家，首选服务的 HTTP 404 也会触发回退。`VMBENCH_SHARE_URL` 或 `VMBENCH_HUB_URL` 可覆盖 VPSHub 上传地址。选择 `custom` 时需要用 `--share-endpoint` 提供 HTTPS 地址。上传体积上限为 512 KiB。
 
 ## VPS 体检
 
@@ -169,13 +165,13 @@ vmbench share report.json --save-payload out.md    # 保存一份与上传字节
 | `mail` | 顺序探测邮件端口（open / refused / timeout / error） |
 | `media` | 流媒体 / AI 平台解锁探测（200+ 服务，UnlockTests） |
 
-预设：`full`（九个 section 全部，等价 TUI 默认全选）· `quick`（hardware、network_info、speed、ip_quality）· `website`（+ route、ping、reachability、mail）· `proxy`（网络优先 + media）· `mail`。 `full` 与 `proxy` 默认采用 `--ping-scope all --speed-provider cloudflare,global`。
+常用预设为 `full` 和 `quick`。`full` 启用全部九项，默认采用 `--ping-scope all --speed-provider cloudflare,global`。`quick` 启用硬件、网络身份、测速、IP 质量和流媒体解锁。已有脚本仍可显式使用 `website`、`proxy` 和 `mail` 预设。
 
 ```bash
 vmbench --only ping --ping-scope provinces
 vmbench --only speed --speed-provider global
 vmbench --only ip_quality
-vmbench --preset proxy --ip-version dual
+vmbench run --dual
 vmbench --only ping,mail
 vmbench --route-presets gz,bj,sh,cd,cernet,cstnet
 vmbench --speed-provider china_isp
@@ -213,15 +209,7 @@ CLI、TUI 与 console/HTML 报告标签支持简体中文和英文——默认�
 | 体检网络诊断 | ✅ | ✅ | ⚠️ 部分 / 依赖环境 |
 | MCP stdio server | ✅ | ✅ | ✅ |
 
-Linux 主机缺 `fio` 或 `sysbench` 时，benchmark/checkup 启动前会**自动下载** pin 版静态二进制补齐（不动系统软件包、无需 root；下载失败自动回退为原行为——受影响 workload 记结构化错误并提示手动安装）。`--no-tools-fetch` 或环境变量 `VMBENCH_NO_TOOLS_FETCH=1` 可关闭自动下载；`VMBENCH_TOOLS_URL` 可指定镜像源。
-
-也可以手动补齐：
-
-```sh
-vmbench tools fetch fio sysbench   # pin 版静态构建，SHA-256 校验，装到 ~/.cache/vmbench/binaries
-```
-
-下载来自本仓库 `tools` release 资产，按编译进 vmbench 的哈希校验；自动下载与手动 fetch 均可用 `VMBENCH_TOOLS_URL` 指定镜像（手动时 `--url` 优先）。
+Linux 主机缺 `fio` 或 `sysbench` 时会自动下载固定版本的静态二进制，校验 SHA-256 后写入用户缓存。默认工具仍不可用时，对应维度可使用标注为 `builtin-go` 的纯 Go 测项。可用 `--no-tools-fetch` 或 `VMBENCH_NO_TOOLS_FETCH=1` 关闭下载，用 `VMBENCH_TOOLS_URL` 指定镜像。
 
 网络 section 依赖本机路由、DNS、防火墙、IPv6 与沙箱权限；失败以结构化错误记录，不会被藏起来。
 
@@ -233,7 +221,7 @@ vmbench tools fetch fio sysbench   # pin 版静态构建，SHA-256 校验，装�
 | 英文 README | [docs/README.en.md](docs/README.en.md) |
 | 中文快速说明 | [docs/README.zh-CN.md](docs/README.zh-CN.md) |
 | MCP 工具、客户端配置、安全默认 | [MCP 大模型接入](docs/capabilities.md#9-mcp-大模型接入) |
-| 节点目录信任模型与命令 | [版本化 Node Catalog](docs/capabilities.md#版本化-node-catalog) |
+| 节点目录信任模型 | [版本化 Node Catalog](docs/capabilities.md#版本化-node-catalog) |
 | 硬件工具矩阵与发现 | [硬件测评能力](docs/capabilities.md#4-硬件测评能力) |
 | 技术架构 / 当前状态 | [docs/tech-stack.md](docs/tech-stack.md) · [docs/current-state.md](docs/current-state.md) |
 | 贡献 / 源码构建 | [CONTRIBUTING.md](CONTRIBUTING.md) |

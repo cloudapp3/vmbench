@@ -8,42 +8,35 @@ import (
 	"github.com/cloudapp3/vmbench/tui/theme"
 )
 
-const bannerArt = `
-██╗   ██╗███╗   ███╗██████╗ ███████╗███╗   ██╗ ██████╗██╗  ██╗
-██║   ██║████╗ ████║██╔══██╗██╔════╝████╗  ██║██╔════╝██║  ██║
-██║   ██║██╔████╔██║██████╔╝█████╗  ██╔██╗ ██║██║     ███████║
-╚██╗ ██╔╝██║╚██╔╝██║██╔══██╗██╔══╝  ██║╚██╗██║██║     ██╔══██║
- ╚████╔╝ ██║ ╚═╝ ██║██████╔╝███████╗██║ ╚████║╚██████╗██║  ██║
-  ╚═══╝  ╚═╝     ╚═╝╚═════╝ ╚══════╝╚═╝  ╚═══╝ ╚═════╝╚═╝  ╚═╝`
-
-const bannerCompact = ` ██╗  ██╗███╗   ███╗  ████████╗
- ██║  ██║████╗ ████║██╔════╝
- ██║  ██║██╔████╔██║█████████╗
-  ╚═══╝ ╚═╝     ╚═╝╚════════╝`
-
-const bannerMini = `▌ ▌▛▚▀▖▛▀▖▛▀▘▙ ▌▞▀▖▌ ▌
-▐▐ ▌▌▐ ▌▙▟ ▙▄ ▌▙▌▌  ▙▄▌
- ▘ ▘▘ ▘▘▝ ▘▝▀▘▘ ▘▝▀ ▘ ▘`
-
+// Banner renders a sleek 1-line cockpit status ribbon instead of a 6-row ASCII
+// block logo so compact SSH windows keep maximum vertical viewport space.
 func Banner(width int) string {
 	t := theme.Active
-	var art string
-	switch {
-	case width >= 80:
-		art = bannerArt
-	case width >= 40:
-		art = bannerCompact
-	default:
-		art = bannerMini
+	pill := lipgloss.NewStyle().
+		Bold(true).
+		Foreground(t.Bg).
+		Background(t.Primary).
+		Padding(0, 1).
+		Render("◆ VMBENCH")
+
+	if width < 48 {
+		return pill
 	}
-	style := lipgloss.NewStyle().
-		Foreground(t.Primary).
-		Bold(true)
-	return style.Render(strings.TrimLeft(art, "\n"))
+	railW := width - lipgloss.Width(pill) - 6
+	if railW > 56 {
+		railW = 56
+	}
+	if railW < 6 {
+		return pill
+	}
+	rail := lipgloss.NewStyle().
+		Foreground(t.Border).
+		Render(" " + strings.Repeat("─", railW))
+	return pill + rail
 }
 
 func TaglineRow(width int, tagline string) string {
 	t := theme.Active
-	style := lipgloss.NewStyle().Foreground(t.Muted).Italic(true)
+	style := lipgloss.NewStyle().Foreground(t.Muted)
 	return style.Render(tagline)
 }
