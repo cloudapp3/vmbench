@@ -39,9 +39,9 @@ func WriteMarkdownWithOptions(w io.Writer, report CheckupReport, opts MarkdownOp
 	}
 
 	lang := i18n.Lang()
-	hdr, colDim, colVal := "vmbench Checkup Summary", "Dimension", "Key Verdict"
+	hdr, colDim, colVal := "vmbench Benchmark Summary", "Dimension", "Key Verdict"
 	if lang == "zh-CN" {
-		hdr, colDim, colVal = "vmbench 体检摘要", "实测维度", "核心结论"
+		hdr, colDim, colVal = "vmbench 测评摘要", "实测维度", "核心结论"
 	}
 	if _, err := fmt.Fprintf(w, "### %s\n\n| %s | %s |\n| :--- | :--- |\n", hdr, colDim, colVal); err != nil {
 		return err

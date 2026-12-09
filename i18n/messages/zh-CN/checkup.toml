@@ -19,7 +19,7 @@ other = "测速"
 other = "IP 质量"
 
 [checkup.section.reachability]
-other = "可达性"
+other = "连通性"
 
 [checkup.section.mail]
 other = "邮件端口"

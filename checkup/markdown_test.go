@@ -77,7 +77,7 @@ func TestWriteMarkdownRendersSectionsWithFences(t *testing.T) {
 	}
 	markdown := out.String()
 	for _, want := range []string{
-		"# VMBench v0.14.0-test — Checkup Report",
+		"# VMBench v0.14.0-test — Benchmark Report",
 		"Status: ok · vmbench v0.14.0-test (abc1234) · 2026-09-11T07:00:00Z · duration: 3m10s · catalog embedded@rev-42",
 		"CPU Single-Core",
 		"Guangzhou CT",

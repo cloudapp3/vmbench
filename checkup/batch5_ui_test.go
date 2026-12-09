@@ -157,9 +157,9 @@ func TestHumanFirstCheckupConsoleAndTwoColumnProvinceMatrix(t *testing.T) {
 
 	// Verify human-friendly highlights & absence of raw debug clutter!
 	for _, want := range []string{
-		"╭─ vmbench 体检摘要",
+		"╭─ vmbench 测评摘要",
 		"机型配置",
-		"超售体检",
+		"超售测评",
 		"网络底细",
 		"CPU 单核算力",
 		"28.44 GiB/s",

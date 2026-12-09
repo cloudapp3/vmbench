@@ -151,7 +151,7 @@ other = "跑分结果"
 [tui.help.sec.compare]
 other = "报告对比"
 [tui.help.sec.checkupResults]
-other = "体检结果"
+other = "测评结果"
 [tui.help.sec.history]
 other = "报告历史"
 
@@ -354,7 +354,7 @@ other = "输入两份报告路径,tab 切换,回车对比"
 other = "请先选择两条记录"
 
 [tui.compare.mixedKinds]
-other = "跑分报告与体检报告无法互相对比"
+other = "跑分报告与测评报告无法互相对比"
 
 [tui.compare.noHistory]
 other = "暂无历史记录，跑一次测试后这里会出现。"
@@ -657,7 +657,7 @@ other = "Netflix · Disney+ · ChatGPT"
 other = "◈ 综合测试报告"
 
 [tui.checkupResults.noResults]
-other = "暂无 体检结果。"
+other = "暂无测评结果。"
 
 [tui.checkupResults.noSections]
 other = "没有启用的 section。"
@@ -741,10 +741,10 @@ other = "延迟范围"
 other = "核心4城+科研"
 
 [tui.config.pingScope.all]
-other = "核心+31省大包"
+other = "核心4城+China大包"
 
 [tui.config.pingScope.provinces]
-other = "仅31省大包"
+other = "仅China大包"
 
 [tui.config.speedMode.cfAndGlobal]
 other = "CF + 国际互连"
@@ -759,4 +759,4 @@ other = "仅国际互连"
 other = "切换海外六大区国际互连测速"
 
 [tui.hint.pingScope]
-other = "切换大陆 31 省三网大包延迟范围"
+other = "切换 China 三网大包延迟范围"

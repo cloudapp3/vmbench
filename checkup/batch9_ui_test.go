@@ -67,7 +67,7 @@ func TestBatch9ThreeColumnMediaBadgeGridAndDualThemeHTML(t *testing.T) {
 	}
 	conStr := con.String()
 	for _, want := range []string{
-		"╭─ vmbench 体检摘要",
+		"╭─ vmbench 测评摘要",
 		"v0.15.0 · 41.2s",
 		"├─",
 		"▸ [流媒体解锁]",

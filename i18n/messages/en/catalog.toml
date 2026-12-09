@@ -1,28 +1,28 @@
 # Spec display names and descriptions (checkup presets, speed providers, route presets, IP sources, hardware tools). Struct fields stay English; these are display-time translations.
 
 [checkup.preset.full.name]
-other = "Full Checkup"
+other = "Full Benchmark"
 
 [checkup.preset.full.description]
-other = "Complete 9-section checkup: hardware, network, CN return route, 31-province ping, speed, IP quality, reachability, mail, and streaming."
+other = "Complete 9-section benchmark: hardware, native IP, CN return route, ChinaPing latency, speed, IP quality, connectivity, mail ports, and streaming."
 
 [checkup.preset.quick.name]
-other = "Quick VPS"
+other = "Quick Benchmark"
 
 [checkup.preset.quick.description]
-other = "Fast all-around checkup: hardware, network identity, speed, IP quality, and streaming unlock."
+other = "Fast all-around benchmark: hardware, network info, speed, IP quality, and streaming unlock."
 
 [checkup.preset.website.name]
 other = "Website Hosting"
 
 [checkup.preset.website.description]
-other = "Website/server scenario: hardware, network identity, China ping/route, speed, reachability, IP quality, and mail ports."
+other = "Website/server scenario: hardware, network identity, China ping/route, speed, connectivity, IP quality, and mail ports."
 
 [checkup.preset.proxy.name]
 other = "Proxy/Unlock"
 
 [checkup.preset.proxy.description]
-other = "Proxy scenario: network identity, China ping/route, speed, reachability, IP quality, and streaming unlock."
+other = "Proxy scenario: network identity, China ping/route, speed, connectivity, IP quality, and streaming unlock."
 
 [checkup.preset.mail.name]
 other = "Mail Server"
@@ -79,40 +79,40 @@ other = "Ookla speedtest CLI pinned to per-carrier China server IDs."
 other = "speedtest CLI"
 
 [checkup.route.gz.name]
-other = "广州三网"
+other = "Guangzhou 3-Carrier"
 
 [checkup.route.gz.description]
-other = "广州电信 / 联通 / 移动预置点"
+other = "Guangzhou Telecom / Unicom / Mobile presets"
 
 [checkup.route.bj.name]
-other = "北京三网"
+other = "Beijing 3-Carrier"
 
 [checkup.route.bj.description]
-other = "北京电信 / 联通 / 移动预置点"
+other = "Beijing Telecom / Unicom / Mobile presets"
 
 [checkup.route.sh.name]
-other = "上海三网"
+other = "Shanghai 3-Carrier"
 
 [checkup.route.sh.description]
-other = "上海电信 / 联通 / 移动预置点"
+other = "Shanghai Telecom / Unicom / Mobile presets"
 
 [checkup.route.cd.name]
-other = "成都线路"
+other = "Chengdu Routes"
 
 [checkup.route.cd.description]
-other = "成都电信 / 联通 / 移动 / 教育网预置点"
+other = "Chengdu Telecom / Unicom / Mobile / CERNET presets"
 
 [checkup.route.cernet.name]
-other = "教育网"
+other = "CERNET"
 
 [checkup.route.cernet.description]
-other = "CERNET 可验证预置点"
+other = "Verified CERNET education network presets"
 
 [checkup.route.cstnet.name]
-other = "科技网"
+other = "CSTNET"
 
 [checkup.route.cstnet.description]
-other = "CSTNET 可验证预置点"
+other = "Verified CSTNET research network presets"
 
 [checkup.ipSource.builtin.name]
 other = "Builtin"

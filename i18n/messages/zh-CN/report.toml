@@ -67,7 +67,7 @@ other = "VMBench 报告"
 other = "VMBench {{.Version}} — 硬件测评报告"
 
 [report.markdown.checkupTitle]
-other = "VMBench {{.Version}} — 体检报告"
+other = "VMBench {{.Version}} — 测评报告"
 
 [report.markdown.system]
 other = "系统"
@@ -106,7 +106,7 @@ other = "工作负载明细"
 other = "单位不兼容"
 
 [report.checkup.title]
-other = "vmbench 机器体检"
+other = "vmbench 机器测评"
 
 [report.checkup.status]
 other = "状态"
@@ -328,7 +328,7 @@ other = "Section"
 other = "VMBench 综合测试报告"
 
 [report.sh.hero]
-other = "vmbench 机器体检"
+other = "vmbench 机器测评"
 
 [report.sh.heroSub]
 other = "原始测量与结构化诊断"
@@ -583,7 +583,7 @@ other = "实测速览"
 other = "解锁 {{.Available}}/{{.Total}}"
 
 [report.ping.provinceTitle]
-other = "大陆 31 省三网大包回程延迟"
+other = "China三网大包回程延迟"
 
 [report.ping.col.province]
 other = "省份"

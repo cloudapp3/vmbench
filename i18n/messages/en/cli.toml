@@ -1,16 +1,16 @@
 # CLI surface: usage, flags, errors, notices, progress, tables, sysinfo labels.
 
 [cli.usage.tagline]
-other = "vmbench — cross-platform VPS hardware, routing, IP quality, and streaming checkup CLI"
+other = "vmbench — cross-platform VPS hardware, routing, IP quality, and streaming benchmark CLI"
 
 [cli.usage.header]
 other = "Usage:"
 
 [cli.usage.cmdNoArgs]
-other = "interactive TUI (auto-runs full CLI checkup when no TTY)"
+other = "interactive TUI (auto-runs full CLI benchmark when no TTY)"
 
 [cli.usage.cmdBench]
-other = "run full 9-section checkup (-q for fast checkup)"
+other = "run full 9-section benchmark (-q for fast benchmark)"
 
 [cli.usage.cmdTui]
 other = "interactive TUI mode"
@@ -40,7 +40,7 @@ other = "assess a report against the scoring baseline"
 other = "upload latest report (or file) for forum Markdown & PNG card"
 
 [cli.usage.cmdHistory]
-other = "list, view, or delete local checkup history"
+other = "list, view, or delete local benchmark history"
 
 [cli.usage.cmdUpdate]
 other = "self-update to the latest GitHub release"
@@ -54,17 +54,17 @@ other = "remove vmbench, its history, and owned data"
 [cli.usage.examples]
 other = """Examples:
   vmbench                            open interactive TUI
-  vmbench run                        run full 9-section checkup (auto-saved to history)
-  vmbench run -q                     fast checkup (hardware + network + speed + IP + streaming)
-  vmbench run --share                run full checkup and upload forum Markdown + PNG card
+  vmbench run                        run full 9-section benchmark (auto-saved to history)
+  vmbench run -q                     fast benchmark (hardware + native IP + speed + IP + streaming)
+  vmbench run --share                run full benchmark and upload forum Markdown + PNG card
   vmbench run --only hw              run hardware benchmark only (or --only media,ip)
-  vmbench share                      share latest checkup report directly"""
+  vmbench share                      share latest benchmark report directly"""
 
 [cli.usage.detailHint]
-other = "Run 'vmbench run --help' for checkup flags."
+other = "Run 'vmbench run --help' for benchmark flags."
 
 [cli.usage.benchDetail]
-other = "Run the full 9-section VPS checkup by default (hardware, network identity, CN return route, 31-province ping, speed, IP quality, reachability, mail ports, and streaming/AI unlock). Add -q/--quick for a fast ~18s checkup."
+other = "Run the full 9-section VPS benchmark by default (hardware, network & native IP, CN return route, ChinaPing latency, speed, IP quality, connectivity, mail ports, and streaming/AI unlock). Add -q/--quick for a fast ~18s benchmark."
 
 [cli.usage.flags]
 other = "Flags:"
@@ -97,7 +97,7 @@ other = "Compare two benchmark reports side by side."
 other = "Evaluate a report with the deterministic scoring baseline (no LLM involved). Flags: --json, --out, --baseline, --baseline-rev."
 
 [cli.usage.shareDetail]
-other = "Share a saved run or checkup report as a paste: redact it (default masks this machine's public IPs and hostname), project it to markdown or JSON, and upload to a paste provider. Nothing is uploaded unless you run this command. Flags: --format text|json, --redact ips|none, --media summary|full, --provider dpaste,0x0,paste_rs,custom, --share-endpoint, --dry-run, --save-payload."
+other = "Share a saved run or benchmark report as a paste: redact it (default masks this machine's public IPs and hostname), project it to markdown or JSON, and upload to a paste provider. Nothing is uploaded unless you run this command. Flags: --format text|json, --redact ips|none, --media summary|full, --provider dpaste,0x0,paste_rs,custom, --share-endpoint, --dry-run, --save-payload."
 
 [cli.usage.updateDetail]
 other = "Check GitHub Releases for a newer vmbench and replace this binary in place (SHA-256 verified against the release checksums.txt)."
@@ -328,7 +328,7 @@ other = "error: --preset and --only are mutually exclusive; --only would silentl
 other = "error: --json and --json-out cannot be combined; pass the output path once"
 
 [cli.error.tuiNoTTY]
-other = "no interactive terminal available; run `vmbench --preset quick` for a CLI checkup or `vmbench --json-out report.json` for a hardware run"
+other = "no interactive terminal available; run `vmbench --preset quick` for a CLI benchmark or `vmbench --json-out report.json` for a hardware run"
 
 
 [cli.notice.langSet]
@@ -395,10 +395,10 @@ other = 'error: unknown redact mode "{{.Value}}" (available: ips, none)'
 other = 'error: no valid speed providers in "{{.Value}}" (available: {{.Available}})'
 
 [cli.error.unknownPreset]
-other = 'error: unknown checkup preset "{{.Value}}" (available: {{.Available}})'
+other = 'error: unknown benchmark preset "{{.Value}}" (available: {{.Available}})'
 
 [cli.error.noSectionsEnabled]
-other = "error: at least one checkup section must remain enabled"
+other = "error: at least one benchmark section must remain enabled"
 
 [cli.error.compareNeedsTwo]
 other = "error: at least 2 JSON report files required"
@@ -1022,13 +1022,13 @@ other = "error: --share-endpoint requires --share"
 other = "Using latest history report: {{.ID}}"
 
 [cli.notice.hardwareOnlyShareHint]
-other = "Tip: running hardware-only benchmark. Add --preset full for a complete 9-section VPS checkup."
+other = "Tip: running hardware-only benchmark. Add --preset full for a complete 9-section VPS benchmark."
 
 [cli.share.resultURL]
 other = "Share URL"
 
 [cli.flag.pingScope]
-other = "Ping target scope: core (hubs), provinces (Mainland 31-province 1360B matrix), or all"
+other = "Ping target scope: core (hubs), provinces (China 3-carrier 1360B large-packet matrix), or all"
 
 [cli.error.badPingScope]
 other = "error: unknown --ping-scope {{.Value}} (valid: core, provinces, all)"

@@ -12,7 +12,7 @@ Dashboard -> System Info
 任意页 -> Help（? 切换，Esc 返回来源页）
 ```
 
-v0.8.0 起 run/suite 合并为单一配置页与单一运行页：启动时按报告种类规则分流——生效 section 恰好只有 hardware 走 run 路径（run 报告），否则走体检路径（体检报告），与 CLI/MCP 共用同一规则（`checkup.SectionSelector.HardwareOnly`）。
+v0.8.0 起 run/suite 合并为单一配置页与单一运行页：启动时按报告种类规则分流——生效 section 恰好只有 hardware 走 run 路径（run 报告），否则走测评路径（测评报告），与 CLI/MCP 共用同一规则（`checkup.SectionSelector.HardwareOnly`）。
 
 启动前有一步工具自动下载（`tui/tools_fetch.go`）：生效选择需要 fio/sysbench 且本机缺失时（Linux，未设 `VMBENCH_NO_TOOLS_FETCH`），Enter 先弹「正在下载缺失工具」toast 并以 `tea.Cmd` 异步执行 `toolbin.Ensure`（45s 预算），页面停留在配置页；等待期间忽略重复启动和其他配置按键，`q`/`Esc` 可取消并返回首页，旧下载结果不会意外启动测试。下载结束后经 `toolsEnsuredMsg` 披露结果（成功/失败 toast），并按暂存的 `hardwareStartMsg`/`checkupStartMsg` 类型直接进入运行页，避免退出键插入启动消息队列的间隙。下载失败不阻断——受影响 workload 照常记结构化 error。配置页不为此增加任何设置项。
 
@@ -40,7 +40,7 @@ v0.8.0 起 run/suite 合并为单一配置页与单一运行页：启动时按�
 
 - 当前版本
 - CPU / Memory / OS / GPU 摘要（GPU 可用时）
-- 公网 IP / ASN 行（IPv4/IPv6，System 卡片内；`netio.ProbePublicIdentityLite` 轻量探测：ipify 地址 + ipwho.is 元数据，v4/v6 并行、单请求 8s 超时、整体 20s 预算，启动后异步加载。加载中显示 `detecting...` 占位，离线静默隐藏整行（offline must not nag）；格式与体检结果页一致：`IP  AS#### Org`（Org 缺省回退 ISP）。该行明文显示本机公网 IP——脱敏只覆盖保存/分享的报告导出面，不覆盖本机实时屏幕，与 hostname 明文同语义）
+- 公网 IP / ASN 行（IPv4/IPv6，System 卡片内；`netio.ProbePublicIdentityLite` 轻量探测：ipify 地址 + ipwho.is 元数据，v4/v6 并行、单请求 8s 超时、整体 20s 预算，启动后异步加载。加载中显示 `detecting...` 占位，离线静默隐藏整行（offline must not nag）；格式与测评结果页一致：`IP  AS#### Org`（Org 缺省回退 ISP）。该行明文显示本机公网 IP——脱敏只覆盖保存/分享的报告导出面，不覆盖本机实时屏幕，与 hostname 明文同语义）
 - System Info 展开区（菜单选中 System Info 回车）：多张条件渲染证据卡，无证据的卡整体消失；`≥100` 列宽时两列并排，窄端垂直堆叠。卡片序：处理器（特性/微架构/缓存/步进/NUMA）、网络（国家/ISP）、虚拟化（平台 guest/host、DMI 机型与厂商、嵌套虚拟化、balloon/KSM 超售明细含 KSM 共享页数）、内存（规格 `DDR4 2666 MT/s ×2`、占用快照——零值=未知不显示）、存储（启动盘 + 设备/文件系统/容量/挂载点）、运行环境（uptime/负载/swap；uptime 按天-小时-分-秒自适应格式化）。DMI 识别串读 `/sys/class/dmi/id/*`（免 root，占位串过滤）；Linux 内存代际/频率/通道 best-effort 解析 `dmidecode -t 17`（需 root，缺失静默留空）。
 - Go 主线入口菜单：
   - Run Benchmark（进入统一 Config 页）
@@ -58,26 +58,26 @@ v0.8.0 起 run/suite 合并为单一配置页与单一运行页：启动时按�
 
 ## Config
 
-统一配置页（`tui/config_page.go`）包含启动行、九个体检项开关和可折叠的高级设置。默认选中 `full`，每个硬件测项执行一轮。
+统一配置页（`tui/config_page.go`）包含启动行、九个测评项开关和可折叠的高级设置。默认选中 `full`，每个硬件测项执行一轮。
 
-- 预设在 `full`、`quick`、`website`、`proxy` 和 `mail` 间切换，同时更新体检项。
+- 预设在 `full`、`quick`、`website`、`proxy` 和 `mail` 间切换，同时更新测评项。
 - 高级设置可调整预设、延迟范围、测速模式、流媒体区域、迭代次数、IP 版本、超时与节点目录来源。
 - 启动前按测项预检外部工具。下载期间可按 `q` 或 `Esc` 取消。
 
-TUI 不维护另一套隐式默认值，而是构造与 CLI/MCP 相同的规范化配置：Start 时 hardware-only 选择构造 `vmbench.Options` 并经 `NormalizeOptions` 校验（run 报告），其余构造 `checkup.Options` 并经 `checkup.NormalizeOptions` 校验（体检报告）。
+TUI 不维护另一套隐式默认值，而是构造与 CLI/MCP 相同的规范化配置：Start 时 hardware-only 选择构造 `vmbench.Options` 并经 `NormalizeOptions` 校验（run 报告），其余构造 `checkup.Options` 并经 `checkup.NormalizeOptions` 校验（测评报告）。
 
 按键：
 
 - `↑↓` / `Tab`：字段间移动（仅可见字段）
 - `←→` 展开或收起高级设置，或切换当前高级选项
-- `Space` 或 `x` 切换当前体检项，`1-9` 直接切换对应体检项
+- `Space` 或 `x` 切换当前测评项，`1-9` 直接切换对应测评项
 - `p` 切换预设，`c` 切换国内三网测速，`d` 循环切换延迟范围（all → core → provinces），`g` 切换海外测速
 - `Enter` 操作当前行，在启动行开始测评
 - `Esc`：返回 Dashboard
 
 ## Running
 
-宽屏体检用分栏显示模块矩阵和实时事件，窄屏使用单栏布局。
+宽屏测评用分栏显示模块矩阵和实时事件，窄屏使用单栏布局。
 
 单一运行页（v0.8.0 起，suite 运行页已并入）：按 `Model.runKind` 分流渲染。
 
@@ -90,7 +90,7 @@ run 路径（硬件基准）展示：
 
 Go runner 始终串行执行 workload；进度总数按各 workload 的实际迭代次数计算。硬件 workload 使用配置的迭代数，网络 workload 限制为一次真实探测。旧的 `multi/all` mode 不会产生第二轮结果或并发不同 workload。
 
-体检先运行硬件，然后并行运行已选的网络诊断，最后运行带宽测速。运行页同时更新多个进行中的 section。体检路径展示 9 个 section 的卡片网格（start/done/fail/skip/partial 状态与已耗时），事件写入共享的 event log viewport；speed section 的逐 provider（china_isp 下逐 carrier）与 hardware section 的逐 workload `item.start/done/fail` 子事件同样落入事件日志，长时间 section 不再无输出。两种路径共用取消 modal（文案按 runKind 选择）。运行结束（含取消后补完的部分报告）自动写入本地历史：用户已离开运行页时 toast 提示「部分结果已保存」。
+测评先运行硬件，然后并行运行已选的网络诊断，最后运行带宽测速。运行页同时更新多个进行中的 section。测评路径展示 9 个 section 的卡片网格（start/done/fail/skip/partial 状态与已耗时），事件写入共享的 event log viewport；speed section 的逐 provider（china_isp 下逐 carrier）与 hardware section 的逐 workload `item.start/done/fail` 子事件同样落入事件日志，长时间 section 不再无输出。两种路径共用取消 modal（文案按 runKind 选择）。运行结束（含取消后补完的部分报告）自动写入本地历史：用户已离开运行页时 toast 提示「部分结果已保存」。
 
 Go TUI 使用 spinner、progress bar、event log viewport 和取消 modal 展示执行状态。
 
@@ -101,7 +101,7 @@ Go TUI 使用 spinner、progress bar、event log viewport 和取消 modal 展示
 - done
 - fail
 - skip
-- partial（体检 section，独立样式并计入终态非成功数量）
+- partial（测评 section，独立样式并计入终态非成功数量）
 
 按键：
 
@@ -161,11 +161,11 @@ Go TUI 支持交互式视图切换：
 - `s` 导出 JSON 和 HTML。
 - `u` 打开分享确认，`y` 或 `Enter` 上传，`n` 或 `Esc` 取消。优先向 `bench_hub` 上传脱敏 JSON，回退到文本服务时使用 Markdown。上传成功后显示链接，有长图回执时尝试通过 OSC 52 复制 NodeSeek 图卡代码。
 
-Go TUI 在终端低于 40 行时使用紧凑布局：Config 只展开当前聚焦字段，Running（run 与体检两种形态）对每个 workload/section 使用单行状态摘要、取消确认内联；宽度低于 100 列时分组窄列布局。在 `80x24` 下页面宽高均受终端边界约束，字段导航、启动和取消仍可操作；低于 `50x16` 直接提示终端过小。更高终端继续显示完整卡片与详细结果。
+Go TUI 在终端低于 40 行时使用紧凑布局：Config 只展开当前聚焦字段，Running（run 与测评两种形态）对每个 workload/section 使用单行状态摘要、取消确认内联；宽度低于 100 列时分组窄列布局。在 `80x24` 下页面宽高均受终端边界约束，字段导航、启动和取消仍可操作；低于 `50x16` 直接提示终端过小。更高终端继续显示完整卡片与详细结果。
 
-Go 主线覆盖 `hardware / network_info / route / ping / speed / ip_quality / reachability / mail / media` 九个 section。Network Info 展示虚拟化、公网 IP、ASN/provider 和 NAT 证据；Reachability 展示 website/Telegram 的 protocol/latency/status/error。所有这些状态都不会折算为 benchmark 总分。体检只有所有 enabled section 都是 `ok` 时成功；enabled 的空状态、`skipped`、`partial`、`error` 均表示失败，disabled section 才只发 skip event。Running 页保留 `PARTIAL` 独立样式但将它计入终态非成功数量，不伪装成 `ERROR` 或成功；网络 section timeout/cancel 也会显示为结构化 `error` message。
+Go 主线覆盖 `hardware / network_info / route / ping / speed / ip_quality / reachability / mail / media` 九个 section。Network Info 展示虚拟化、公网 IP、ASN/provider 和 NAT 证据；Reachability 展示 website/Telegram 的 protocol/latency/status/error。所有这些状态都不会折算为 benchmark 总分。测评只有所有 enabled section 都是 `ok` 时成功；enabled 的空状态、`skipped`、`partial`、`error` 均表示失败，disabled section 才只发 skip event。Running 页保留 `PARTIAL` 独立样式但将它计入终态非成功数量，不伪装成 `ERROR` 或成功；网络 section timeout/cancel 也会显示为结构化 `error` message。
 
-延迟卡片展示 31 省三网矩阵及全国均值，测速卡片显示海外六区证据，IP 质量卡片展示多源风控和 ASN / 运营主体用途。
+延迟卡片展示 China 三网大包矩阵及全国均值，测速卡片显示海外六区证据，IP 质量卡片展示多源风控和 ASN / 运营主体用途。
 
 Route/Ping 的结构化结果会区分 catalog protocol 与实际 `probe_protocol/probe_tool`。Route 另记录 `resolved_target`、`destination_reached` 和 `status=ok|partial|error`；TUI Route 卡片使用同一有效状态，跑满 hops 但未到目标会显示 `PARTIAL`，不会伪装为成功。Ping 将 TCP RST/refused 视为收到目标响应并以 `status=ok` 展示，报告中的 `connection_state=open|refused|mixed|no_response` 保留端口状态差异，真正无响应才是 loss。Mail 卡片消费顺序探测产生的 `open|refused|timeout|error`，只有 `open` 显示为可达。IP Quality fail-closed 且没有 score 时，结果卡仍展示 section error、RiskSummary 和 Port 25 状态/消息。
 
@@ -174,7 +174,7 @@ Route/Ping 的结构化结果会区分 catalog protocol 与实际 `probe_protoco
 Dashboard 菜单「报告历史」进入（`tui/history.go`）：
 
 - 历史列表异步加载（`loadHistoryCmd`/`historyListMsg`，最新在前、重验证每条记录、上限 50 条）；列为 time/kind/tag/id，表下有计数行（超出上限时提示截断）；首次进入懒加载，失败保留错误可 `r` 重试，会话内复用
-- `↑↓/jk` 移动，`↵`/`v` 打开当前记录：run -> Results 页、体检 -> CheckupResults 页（复用 `viewRecordCmd`/`recordViewMsg`，`reportFrom` 记录来源页）
+- `↑↓/jk` 移动，`↵`/`v` 打开当前记录：run -> Results 页、测评 -> CheckupResults 页（复用 `viewRecordCmd`/`recordViewMsg`，`reportFrom` 记录来源页）
 - `r` 重新加载历史，`d` 删除当前记录（`y`/`n` 确认）
 - `Esc` 逐级返回（报告页 -> History -> Dashboard），`q` 退出；空态提示 `--save-history` 与 `vmbench history add`
 

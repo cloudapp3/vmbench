@@ -187,7 +187,7 @@ func dashboardQuickLaunchCard(m Model, width int) string {
 	modLbl := "Modules"
 	hint := "[r] Run Now  ·  [p] Preset  ·  [1-9] Toggle"
 	if zh {
-		title = "快捷体检台"
+		title = "快捷测评台"
 		presetLbl = "当前预设"
 		modLbl = "启用模块"
 		hint = "[r] 一键开跑  ·  [p] 切预设  ·  [1-9] 开关项"

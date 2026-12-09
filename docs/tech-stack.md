@@ -35,7 +35,7 @@ vmbench/
 │   └── vmbench-rendertest/ # TUI 渲染快照(build tag rendertest)
 ├── mcp/                # MCP JSON-RPC stdio server + tools/list/tools/call
 ├── report/             # JSON/HTML/console/compare
-├── checkup/            # VPS checkup（体检）+ section events
+├── checkup/            # VPS checkup（测评）+ section events
 ├── checkupcompare/     # checkup raw metric alignment + compatibility gate
 ├── share/              # 报告分享管道（Prepare 投影/脱敏/inventory）+ paste provider 上传
 ├── sysinfo/            # 系统信息采集
@@ -71,7 +71,7 @@ cmd/vmbench/mcp.go
 - 不新增第三方依赖，避免扩大 release 体积和供应链风险。
 - stdout 只写 JSON-RPC response；stderr 用于 server 诊断。
 - tool input schema 使用 enum 限定 section、preset、hardware tool 和 speed provider。
-- CLI、TUI、MCP 复用同一体检参数归一化/校验契约；各入口按场景暴露字段子集，TUI 覆盖 iterations、timeout、hardware tools、speed providers（含三网 provider）、iperf hosts、IP version、sections、route selection、media sets、IP quality sources、`catalog_source`、`catalog_revision`，CLI/MCP 另可传 filter 等自动化参数。
+- CLI、TUI、MCP 复用同一测评参数归一化/校验契约；各入口按场景暴露字段子集，TUI 覆盖 iterations、timeout、hardware tools、speed providers（含三网 provider）、iperf hosts、IP version、sections、route selection、media sets、IP quality sources、`catalog_source`、`catalog_revision`，CLI/MCP 另可传 filter 等自动化参数。
 - Go TUI 在低于 40 行时为 Config、Running、CheckupResults 切换紧凑布局；`80x24` 下使用当前字段卡或逐 section 单行摘要，并保持完整卡片布局用于更高终端。
 - catalog source 只接受 `embedded`、`auto` 或显式路径；revision pin 在探测前校验。
 - MCP 默认 `iterations=1`，不带 section 参数时 `vmbench_run` 只跑 `hardware`（与 CLI 默认一致）。
@@ -117,8 +117,8 @@ cmd/vmbench/mcp.go
 Runner 行为：
 
 - workload 始终串行、隔离执行，不并发不同 benchmark，也不修改进程级 `GOMAXPROCS`、GC 或线程绑定状态。线程数和队列深度由 sysbench/fio/OpenSSL/WinSAT 各自参数定义。
-- 硬件 workload 使用请求的 1-9 次迭代并聚合中位数；`bench/netio` workload 通过 `IterationLimiter` 限制为一次真实探测（体检场景），并在结果中记录实际 `iterations: 1`。
-- `vmbench` 根命令统一承载硬件基准与综合测评：不带 `--preset`/`--only`/`--skip` 只注册外部工具硬件 workload（run 报告），选择网络 section 后走 `checkup.Run`（体检报告）；网络诊断（route/speed/IP 质量等）都在同一命令面上。
+- 硬件 workload 使用请求的 1-9 次迭代并聚合中位数；`bench/netio` workload 通过 `IterationLimiter` 限制为一次真实探测（测评场景），并在结果中记录实际 `iterations: 1`。
+- `vmbench` 根命令统一承载硬件基准与综合测评：不带 `--preset`/`--only`/`--skip` 只注册外部工具硬件 workload（run 报告），选择网络 section 后走 `checkup.Run`（测评报告）；网络诊断（route/speed/IP 质量等）都在同一命令面上。
 - CLI 对非法 filter/iteration/tool 直接返回参数错误（退出码 2）；没有可用报告产出返回 1；报告已写出但存在失败 workload / section 返回 3；Ctrl+C / SIGTERM 优雅取消后返回 130（部分报告保留）。
 - `OnWorkloadStart` 在每个 workload 的首个 sample 进入前同步触发，`OnWorkloadDone` 在该 workload 返回后立即触发；`RunCore` 据此逐项发射 `checkup_start` 与 `checkup_done` / `checkup_fail`，不等待整批结束。同名 workload 也会逐项发射，不按名称去重。
 
@@ -133,7 +133,7 @@ Runner 行为：
 | Memory | `sysbench memory` read/write/rnd-read / optional `stream` / optional `mbw` / optional `winsat mem` | MiB/s / ops/s / ns/op / MB/s |
 | Disk | `fio` 4K random read/write Q1/Q32 + 1M sequential read/write Q1/Q8 / optional `dd` / optional `winsat disk` | MiB/s / IOPS / ns/op / MB/s |
 
-`catalog.ExternalHardwareDefinitionsForTools` 按 `hardware_tools` 注册外部工具 workload。默认值按平台选择：Linux 为 `sysbench,openssl,fio`，macOS 为 `openssl`，Windows 为 `winsat`；其余 adapter 可通过 `--hardware-tool` 显式启用。`catalog.MissingHardwareToolsForFilter` 先用与 runner 相同的 Definition Name/Category 正则语义筛选 adapter，再解析实际命令；`run` 路径和启用 hardware 的体检（CLI 与 TUI）在启动前先对缺失且可下载的工具执行自动下载（见下）。CLI 随后在 stderr 提示仍缺失的工具，并在 Linux 上给出已知的 Debian/Ubuntu 包安装命令；TUI 用 toast 披露下载结果，受影响 workload 的错误仍写入报告。预检只提前暴露环境问题：受影响 workload 仍作为 `error` 写入 console/JSON/HTML/TUI，不会被静默跳过。`MissingHardwareTools` 保留为无 filter 的兼容入口。
+`catalog.ExternalHardwareDefinitionsForTools` 按 `hardware_tools` 注册外部工具 workload。默认值按平台选择：Linux 为 `sysbench,openssl,fio`，macOS 为 `openssl`，Windows 为 `winsat`；其余 adapter 可通过 `--hardware-tool` 显式启用。`catalog.MissingHardwareToolsForFilter` 先用与 runner 相同的 Definition Name/Category 正则语义筛选 adapter，再解析实际命令；`run` 路径和启用 hardware 的测评（CLI 与 TUI）在启动前先对缺失且可下载的工具执行自动下载（见下）。CLI 随后在 stderr 提示仍缺失的工具，并在 Linux 上给出已知的 Debian/Ubuntu 包安装命令；TUI 用 toast 披露下载结果，受影响 workload 的错误仍写入报告。预检只提前暴露环境问题：受影响 workload 仍作为 `error` 写入 console/JSON/HTML/TUI，不会被静默跳过。`MissingHardwareTools` 保留为无 filter 的兼容入口。
 
 Linux 默认集中的 `sysbench` 内存 workload 拆为顺序读带宽、顺序写带宽、随机读延迟三项；`fio` 磁盘 workload 拆为 4K random read/write Q1/Q32 和 1M sequential read/write Q1/Q8 八项。runner 会在每次 iteration 后采集外部工具解析出的吞吐和延迟，再对样本取中位数，避免多次迭代时只使用最后一次外部工具解析值。可选 `dd` read 在 Linux 使用 `iflag=direct` 避免页缓存产生虚假吞吐；其他平台无法保证 uncached direct read，因此 fail-closed 并提示改用 fio。
 
@@ -155,7 +155,7 @@ Linux 默认集中的 `sysbench` 内存 workload 拆为顺序读带宽、顺序�
 
 - `network_info` 通过显式网络 section 获取公网 IPv4/IPv6、ASN/provider/location，并只输出可验证的 `direct` / `translated` / `unknown` NAT 结论；hardware-only `run` 不会因此发起公网请求。
 - `reachability` 以受限并发探测内置 website HTTPS 与 Telegram DC TCP 目标，逐项保留 protocol、endpoint、latency、HTTP status 和 error。
-- Linux 回程探测优先使用进程内 TCP，再尝试 ICMP，最后回退系统工具。每个结果记录实际 `resolved_target`、`destination_reached`、`probe_protocol`、`probe_tool` 与 `status=ok|partial|error`。符合骨干确认条件时，体检 section 可将该线路计为 `backbone-confirmed`，原始探测行仍保留未到达状态。
+- Linux 回程探测优先使用进程内 TCP，再尝试 ICMP，最后回退系统工具。每个结果记录实际 `resolved_target`、`destination_reached`、`probe_protocol`、`probe_tool` 与 `status=ok|partial|error`。符合骨干确认条件时，测评 section 可将该线路计为 `backbone-confirmed`，原始探测行仍保留未到达状态。
 - `internal/netx` 的 `VMBENCH_DNS_MODE=auto|system|doh` 控制使用系统解析器或内置 DoH。`auto` 在系统解析故障时回退，正常的 NXDOMAIN 照常返回。
 - Net Ping 使用 `tcp-connect/go-net-dialer` 实际探测证据；connect 成功与 TCP RST（包括 connection refused/reset）都证明目标已响应，计入 RTT/received 而不算丢包。逐目标 `connection_state` 为 `open|refused|mixed|no_response`；真正的 timeout/无响应才计入 loss。全部目标失败时返回非 nil 聚合错误，同时保留结构化 results，成功结果的 0 latency/jitter/loss 仍显式序列化。TCP 全静默（0 open、0 RST）的目标走系统 `ping`（iputils/BusyBox/macOS/Windows 各自参数，Windows 含本地化输出）ICMP echo fallback：解析带 `ttl=` 的回包行取逐次 RTT，成功后改记 `icmp-echo/system-ping` 证据；ping 缺失或 ICMP 无响应时维持 TCP error。
 - Mail 与 IP Quality 的端口证据复用同一顺序 TCP 探测器，避免同时连接 `portquiz.net` 的多个端口触发突发限制；每项状态严格分类为 `open|refused|timeout|error`。DNS 解析超时属于探测 `error`，不会伪装成端口 `timeout`。
@@ -192,7 +192,7 @@ Linux 默认集中的 `sysbench` 内存 workload 拆为顺序读带宽、顺序�
 
 `uninstall/` 与 `install.sh --uninstall` 的委托协议配套：安装脚本探测 `vmbench uninstall --help` 退出码 0 即委托二进制卸载（并在委托前 fail-closed 地停掉手动创建的 native service），探测失败退回 shell 清理。包内是 `Plan → Execute` 两段：Plan 解析数据根（`history.DefaultRoot`，忽略 `VMBENCH_HISTORY_DIR`，重定向目录标记为保留）、TUI 配置（`tui.ConfigPaths`，`VMBENCH_CONFIG` 重定向时只删文件不删目录）、toolbin 缓存根（`~/.cache/vmbench`）与运行中二进制（排最后），同时产出 dpkg/rpm 归属警告与手动 service unit 提示；Execute 对每项删除前重验（拒绝 symlink、非目录、受保护路径；已消失路径幂等跳过），二进制仅在其余项全部成功后删除，失败即保留以便重跑。保护名单覆盖系统根目录（`/`、`/etc`、`/usr` 等）与 `$HOME`。Windows 经分离 `cmd /c ping` 延迟删除运行中的 exe。
 
-## 体检 Sections
+## 测评 Sections
 
 ```text
 hardware
@@ -216,7 +216,7 @@ vmbench --ip-version v4|v6|dual
 vmbench --quiet --json-out checkup.json
 ```
 
-`checkup.Run` 先单独运行硬件，再并行执行网络信息、回程、延迟、IP 质量、网站可达性、邮件和流媒体，所有诊断结束后单独测速。Mail 与 IP 质量在同一体检内共享一次邮件端口探测。fio 在每个挂载点共用一个临时文件，工作负载批次结束时清理。
+`checkup.Run` 先单独运行硬件，再并行执行网络信息、回程、延迟、IP 质量、网站可达性、邮件和流媒体，所有诊断结束后单独测速。Mail 与 IP 质量在同一测评内共享一次邮件端口探测。fio 在每个挂载点共用一个临时文件，工作负载批次结束时清理。
 
 CLI 默认通过 `checkup.Options.OnEvent` 把 `section.start`、完成/失败状态和 `checkup.done` 实时写到 stderr。回调串行触发，并行 section 的完成顺序由实际进度决定。JSON/HTML 输出路径和 stdout console 内容不受进度文本污染；`--quiet` 只关闭这条进度流。
 
@@ -254,7 +254,7 @@ CLI 默认通过 `checkup.Options.OnEvent` 把 `section.start`、完成/失败�
 - `speed.providers[]`：每个 provider 的下载 / 上传 / 延迟 / 状态 / 错误
 - `config.speed_providers`：本次启用的 provider 列表
 
-体检只把 enabled 且 `status=ok` 的 section 视为成功。enabled section 的空状态、`skipped`、`partial`、`error` 都使 `CheckupReport.HasFailures()` 为 true、总体 `status=failed` 并发射 `section.fail`；只有 disabled section 发射 `section.skip` 且不单独构成失败。没有任何 enabled section 也视为失败。
+测评只把 enabled 且 `status=ok` 的 section 视为成功。enabled section 的空状态、`skipped`、`partial`、`error` 都使 `CheckupReport.HasFailures()` 为 true、总体 `status=failed` 并发射 `section.fail`；只有 disabled section 发射 `section.skip` 且不单独构成失败。没有任何 enabled section 也视为失败。
 
 `Options.Timeout` 默认 5 分钟。hardware 将它作为每个 workload 的 timeout，不再额外套 section deadline；其余网络 section 各自从调用方 context 派生 section timeout，deadline/cancel 会覆盖 section 为 `error` 并写入结构化 message，调用方更早的 deadline 始终优先。选择 iperf3 provider 却没有可用 host 时，speed provider/section 直接返回 error。
 
@@ -276,7 +276,7 @@ vmbench workload 事件:
 | `bench_done` | run 完成 |
 | `bench_log` | 警告/日志 |
 
-体检 section 事件(`checkup.Event`):
+测评 section 事件(`checkup.Event`):
 
 | EventKind | 触发时机 |
 |---|---|
@@ -296,7 +296,7 @@ vmbench workload 事件:
 - `report` 与 `checkupcompare` 保留原始指标对齐逻辑，供后续网页端调用
 - History：本地 add/list/show/delete
 
-体检 JSON 使用 schema v2 envelope：`schema_version=2`、`report_kind=checkup`（pre-v0.11.0 写 `suite`，读取时兼容）、唯一 `report_id`、app build、system、UTC timestamps/duration、规范化 config、catalog provenance 与九个 section。旧 `version=1` 和 Unix time 字段继续保留，避免破坏旧 consumer。体检 HTML 从同一结构渲染硬件 workload、network identity、route hops、ping、provider-level speed、IP quality、reachability、mail、media、warning/error；network-only 体检也包含 system/app/catalog 元数据。CLI 的 JSON/HTML 导出在目标同目录创建 mode `0600` 临时文件，写入后执行 fsync 并 rename 替换，最终再次收紧为 `0600`；非 Unix 平台还依赖系统 ACL。
+测评 JSON 使用 schema v2 envelope：`schema_version=2`、`report_kind=checkup`（pre-v0.11.0 写 `suite`，读取时兼容）、唯一 `report_id`、app build、system、UTC timestamps/duration、规范化 config、catalog provenance 与九个 section。旧 `version=1` 和 Unix time 字段继续保留，避免破坏旧 consumer。测评 HTML 从同一结构渲染硬件 workload、network identity、route hops、ping、provider-level speed、IP quality、reachability、mail、media、warning/error；network-only 测评也包含 system/app/catalog 元数据。CLI 的 JSON/HTML 导出在目标同目录创建 mode `0600` 临时文件，写入后执行 fsync 并 rename 替换，最终再次收紧为 `0600`；非 Unix 平台还依赖系统 ACL。
 
 对比规则：
 
@@ -306,11 +306,11 @@ vmbench workload 事件:
 
 Benchmark Compare 会忽略带 `error` 的 metric；`ms avg` 按 latency 处理（越低越好）；throughput 单位不兼容时不计算 delta。迭代次数、mode、scope、hardware tool 或 iperf host 选择不同，或单份报告出现重复 workload 时会输出可比性警告。
 
-体检 Compare 同时检查 unit、实际 protocol/IP family、provider/probe tool、target/node identity，以及节点型指标所需的 catalog revision。只有全部兼容才计算 delta；不兼容时仍对齐展示原始值，并输出明确 reason/warning。Route 指标额外要求逐项显式为 `status=ok` 且 `destination_reached=true`，缺少新到达证据的旧报告 fail-closed 为 unavailable。HTTP status 等分类码不参与百分比 delta。硬件 time/latency 越低越好、throughput 越高越好；route hop count 等中性证据只展示，不伪造“提升”。不同 report kind 不允许混合比较，IP Quality PortProbe 的状态门禁不会影响未知扩展 section。
+测评 Compare 同时检查 unit、实际 protocol/IP family、provider/probe tool、target/node identity，以及节点型指标所需的 catalog revision。只有全部兼容才计算 delta；不兼容时仍对齐展示原始值，并输出明确 reason/warning。Route 指标额外要求逐项显式为 `status=ok` 且 `destination_reached=true`，缺少新到达证据的旧报告 fail-closed 为 unavailable。HTTP status 等分类码不参与百分比 delta。硬件 time/latency 越低越好、throughput 越高越好；route hop count 等中性证据只展示，不伪造“提升”。不同 report kind 不允许混合比较，IP Quality PortProbe 的状态门禁不会影响未知扩展 section。
 
 Mail Compare 只比较 `status=open` 的成功连接延迟；`refused/timeout/error` 的耗时分别是拒绝响应、超时阈值或失败开销，不作为可比较 latency。
 
-`history/` 按平台 data directory 保存独立 JSON record，使用临时文件 + fsync + rename 原子落盘；Unix 目录 mode `0700`、文件 mode `0600`，其他平台依赖系统 ACL。`--save-history` 可从基准/体检直接写入，`--history-tag` 只作标签。
+`history/` 按平台 data directory 保存独立 JSON record，使用临时文件 + fsync + rename 原子落盘；Unix 目录 mode `0700`、文件 mode `0600`，其他平台依赖系统 ACL。`--save-history` 可从基准/测评直接写入，`--history-tag` 只作标签。
 
 ## 分享（share/）
 
@@ -333,7 +333,7 @@ CLI 随测分享在测前向 `/api/bench/init` 请求会话。上传 VPSHub 时�
 
 `webviewer/` 提供独立 `vmbench-hub` 的 HTTP handler。结构化 JSON 会在服务端再次脱敏，再渲染卡片并提供 Markdown 和 JSON 下载。Markdown 输入会直接作为文本报告保存，依赖客户端脱敏。
 
-`vmbench checkup` 与根命令共用参数解析。CLI 终端输出可通过 `--verbose` 展开诊断，机器仍读取原始 JSON。控制台、Markdown、TUI 和 WebViewer 共用体检摘要，硬件档位和单位换算只在渲染时应用。随测 `--share` 与 TUI 分享在同一回退链内为 `bench_hub` 选择 JSON，为文本服务选择 Markdown。
+`vmbench checkup` 与根命令共用参数解析。CLI 终端输出可通过 `--verbose` 展开诊断，机器仍读取原始 JSON。控制台、Markdown、TUI 和 WebViewer 共用测评摘要，硬件档位和单位换算只在渲染时应用。随测 `--share` 与 TUI 分享在同一回退链内为 `bench_hub` 选择 JSON，为文本服务选择 Markdown。
 
 ## 构建一致性
 

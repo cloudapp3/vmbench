@@ -99,7 +99,7 @@ func TestRunPingSectionProvincesScopeAndRendering(t *testing.T) {
 	if err := WriteMarkdown(&md, rep); err != nil {
 		t.Fatalf("WriteMarkdown error: %v", err)
 	}
-	for _, want := range []string{"大陆 31 省三网大包回程延迟", "电信均值 141.2 ms", "北京", "141ms", "167ms(25%)", "vmbench 体检摘要"} {
+	for _, want := range []string{"China三网大包回程延迟", "电信均值 141.2 ms", "北京", "141ms", "167ms(25%)", "vmbench 测评摘要"} {
 		if !strings.Contains(md.String(), want) {
 			t.Fatalf("markdown missing %q:\n%s", want, md.String())
 		}

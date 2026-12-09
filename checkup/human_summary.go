@@ -58,7 +58,7 @@ func buildVerdictItems(report CheckupReport, lang string, includeMissing bool, m
 		add(pick("硬件跑分", "Benchmarks"), hwText, hwTone)
 	}
 	oversell, tone := buildOversellVerdict(report, zh)
-	add(pick("超售体检", "Host Health"), oversell, tone)
+	add(pick("超售测评", "Host Health"), oversell, tone)
 	network, tone := buildNetworkProfileVerdict(report, zh)
 	add(pick("网络底细", "IP Profile"), network, tone)
 	route, tone := buildReturnRouteVerdict(report, zh)
@@ -393,7 +393,7 @@ func buildReturnRouteVerdict(report CheckupReport, zh bool) (string, string) {
 			if zh {
 				parts = append(parts, "全国均值 "+strings.Join(avgParts, "/"))
 			} else {
-				parts = append(parts, "31-Prov Avg "+strings.Join(avgParts, "/"))
+				parts = append(parts, "China Avg "+strings.Join(avgParts, "/"))
 			}
 			if tone == "neutral" {
 				tone = "good"
@@ -675,9 +675,9 @@ func writeHumanSummaryCard(w io.Writer, report CheckupReport) error {
 	}
 	st := termui.ForWriter(w)
 	zh := i18n.Lang() == "zh-CN"
-	title := "vmbench Checkup Summary"
+	title := "vmbench Benchmark Summary"
 	if zh {
-		title = "vmbench 体检摘要"
+		title = "vmbench 测评摘要"
 	}
 
 	var metaParts []string
@@ -705,7 +705,7 @@ func writeHumanSummaryCard(w io.Writer, report CheckupReport) error {
 	}
 
 	isHostLabel := func(lbl string) bool {
-		return lbl == "机型配置" || lbl == "硬件跑分" || lbl == "超售体检" ||
+		return lbl == "机型配置" || lbl == "硬件跑分" || lbl == "超售测评" ||
 			lbl == "Host Specs" || lbl == "Benchmarks" || lbl == "Host Health"
 	}
 

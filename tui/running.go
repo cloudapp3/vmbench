@@ -674,7 +674,7 @@ func viewCheckupProgressCockpit(m Model, header, progressLine string) string {
 	}
 	stageTitle := "DAG Stages"
 	if zh {
-		stageTitle = "体检阶段状态树"
+		stageTitle = "测评阶段状态树"
 	}
 	leftCard := comp.Card{
 		Title:  stageTitle,

@@ -1,12 +1,16 @@
 # VMBench Changelog
 
+## 未发布
+
+- 统一中英文测评文案与 README 演示素材，中文 `run --help` 的首行也使用中文。
+
 ## v0.19.0（2026-12-08）
 
-- `vmbench run` 默认做九项完整体检并保存本地历史。`run -q` 运行含硬件和流媒体解锁的快速体检。脚本可用 `--only hardware` 固定为硬件测试，用 `--no-history` 关闭保存。
+- `vmbench run` 默认做九项完整测评并保存本地历史。`run -q` 运行含硬件和流媒体解锁的快速测评。脚本可用 `--only hardware` 固定为硬件测试，用 `--no-history` 关闭保存。
 - CLI 简化入口，移除 `list`、`score`、`nodes`、`tools`、`serve-share` 和 `history add`。保留 `score`、`nodecatalog` 等 Go 包、自动工具下载以及独立的 `vmbench-hub`。此前已隐藏客户端报告对比。
 - 随测分享增加 VPSHub Bench 实时会话、`--tag` 机型标签、双语报告和长图回执。CLI 输出 NodeSeek Markdown 与 HostLoc BBCode，并支持 OSC 52 复制。
-- 论坛 Markdown 在顶部呈现体检摘要，原始分项表默认折叠。
-- 交互终端实时刷新体检进度，TUI 增加分栏布局，HTML 和网页报告支持明暗主题。
+- 论坛 Markdown 在顶部呈现测评摘要，原始分项表默认折叠。
+- 交互终端实时刷新测评进度，TUI 增加分栏布局，HTML 和网页报告支持明暗主题。
 - 升级到 Go 1.26.11，更新 Brotli 和 Zstandard 压缩依赖以修复安全问题。
 
 ## v0.18.0（2026-12-07）
@@ -15,31 +19,31 @@
 
 - CLI、TUI 主菜单与帮助页已隐藏报告对比入口。`checkupcompare` 保留供后续网页端调用。
 
-### 完整体检提速
+### 完整测评提速
 
 - 硬件与带宽测速各自独占阶段，回程、延迟等网络诊断并行执行。邮件和 IP 质量共享一次端口探测。
-- TCP 无响应时更快回退到 ICMP。核心城市与 31 省延迟矩阵并行执行，省级 TCP 大包结果继续要求有效的载荷确认。
+- TCP 无响应时更快回退到 ICMP。核心城市与 China 大包延迟矩阵并行执行，省级 TCP 大包结果继续要求有效的载荷确认。
 - sysbench CPU 显式使用 3 秒采样窗口。缩短 sysbench 内存、OpenSSL、CPU steal 和 fio 的默认采样，每个挂载点的 fio 测项共用临时文件并在结束时清理。
 - 全球测速并行预探测镜像并复用握手延迟。缩短 Cloudflare 与全球下载采样窗口，吞吐稳定后可提前结束。
 
-### 体检摘要与可视化报告
+### 测评摘要与可视化报告
 
 - CLI 和 Markdown 顶部用实测结果归纳机型、超售迹象、网络、回程和综合表现。终端展示易读单位与硬件档位条，`--verbose` 展开诊断明细。
-- 31 省延迟表在宽终端及 Markdown 中并排显示，窄终端改用单列。TUI 体检结果按 `Tab` 或 `Enter` 切换总览与可滚动详情。
+- 31 省延迟表在宽终端及 Markdown 中并排显示，窄终端改用单列。TUI 测评结果按 `Tab` 或 `Enter` 切换总览与可滚动详情。
 - 随测 `--share` 和 TUI 上传优先向 `bench_hub` 提交脱敏 JSON，用于渲染带硬件、带宽、风控和路由的网页报告，并显示省网延迟均值。
 
 ### 省级延迟、全球测速与多源 IP 信誉
 
-- `--ping-scope provinces` 输出 31 省三网延迟矩阵。逐格保留实际协议与载荷。
+- `--ping-scope provinces` 输出 China 三网大包延迟矩阵。逐格保留实际协议与载荷。
 - `--speed-provider global` 显示海外六区 TCP 握手延迟和下载带宽，同区支持镜像回退。
 - 内置 IP 质量报告追加 Scamalytics 欺诈分、多源证据及 ASN / 运营主体用途。
 - `full` 与 `proxy` 默认启用省级延迟及全球测速，TUI 配置页支持 `d` 与 `g`。
 
 ### 晒单闭环、耗时压缩与生态卡片服务（对标 ECS 全量升级）
 
-- **一步分享与历史快捷读取**：根命令新增 `--share`（跑完直接输出脱敏分享链接）；`vmbench share --last` 与 `vmbench score --last` 直接读取最新本地历史记录；TUI 体检结果页补齐 `m`（导出直贴 Markdown + OSC52 剪贴板）、`s`（保存 JSON/HTML）、`u`（二次确认上传分享）。
-- **默认单轮快检与 TUI 快捷控制**：综合体检默认 `iterations=1`（整趟耗时压缩至 ~90s）；TUI 配置页支持 `p` 切换预设、`c` 一键开关 `china_isp` 国内三网测速，并在高级项开放流媒体区域 `media-set`。
-- **在线体检卡片（`webviewer/` & `serve-share`）**：内置零依赖 HTTP 晒单服务（`bench.bestcheapvps.org`），服务端强制二次脱敏，卡片页联动 `VPSHub` 与 `IP-VPSMarket` ASN 路由页，`/sh` 托管一键安装脚本；`share` 默认链升级为 `bench_hub,dpaste,0x0,paste_rs`。
+- **一步分享与历史快捷读取**：根命令新增 `--share`（跑完直接输出脱敏分享链接）；`vmbench share --last` 与 `vmbench score --last` 直接读取最新本地历史记录；TUI 测评结果页补齐 `m`（导出直贴 Markdown + OSC52 剪贴板）、`s`（保存 JSON/HTML）、`u`（二次确认上传分享）。
+- **默认单轮快检与 TUI 快捷控制**：综合测评默认 `iterations=1`（整趟耗时压缩至 ~90s）；TUI 配置页支持 `p` 切换预设、`c` 一键开关 `china_isp` 国内三网测速，并在高级项开放流媒体区域 `media-set`。
+- **在线测评卡片（`webviewer/` & `serve-share`）**：内置零依赖 HTTP 晒单服务（`bench.bestcheapvps.org`），服务端强制二次脱敏，卡片页联动 `VPSHub` 与 `IP-VPSMarket` ASN 路由页，`/sh` 托管一键安装脚本；`share` 默认链升级为 `bench_hub,dpaste,0x0,paste_rs`。
 - **进程内无特权 TCP/ICMP 路由探测与内置 DoH 自愈**：新增 `internal/netx` 进程级 DoH 自动回退解析器；Linux 优先使用无特权 `IP_TTL` + `IP_RECVERR` 并发路由探测，告别系统 `traceroute` 缺失与 UDP 丢包误报；跨境骨干确认段支持 `backbone-confirmed` 判定。
 - **原生/广播 IP 明确判定与一句式速览**：`network_info` 与 `ip_quality` 自动交叉 RDAP/RIR 注册国与定位国输出 `原生 IP / 广播 IP / Anycast`；报告与 Markdown 顶部新增客观事实速览行。
 - **纯 Go 硬件双轨兜底、多挂载盘与全架构构建**：新增 `bench/builtin`（`builtin-go`）在 macOS/FreeBSD/386/arm/riscv64 及离线环境自动兜底；`--disk-path auto` 自动枚举多挂载物理盘；新增 `--geekbench-version 4|5|6`；校准评分基线至 `2026-12.1`（移除 `provisional`）；归档移除历史 `vmbench-rs/` 目录。
@@ -51,13 +55,13 @@
 - **默认自动下载**：CLI 与 TUI 在 benchmark/checkup 启动前预检当前 filter 会命中的工具；缺 fio/sysbench 时自动从本仓库 `tools` release 下载 pin 版静态构建（SHA-256 编译期校验、fail-closed），装到用户缓存目录 `~/.cache/vmbench/binaries/`——不动系统软件包、无需 root，全新 Linux 主机开箱即得完整报告。CLI 逐工具打印下载/安装/失败明细；TUI 以 toast 披露进度与结果，下载期间停留在配置页（`q`/`Esc` 可取消，重复启动被忽略），结束后续走原启动链。
 - **失败回退不阻断**：下载失败（离线、GitHub 不可达、校验失败）自动回退为原行为——受影响 workload 记结构化 `error` 并提示手动安装路径；退出码不受影响。整趟下载 45s 预算，单工具失败继续下一个。
 - **开关与镜像**：`--no-tools-fetch`（CLI flag）或 `VMBENCH_NO_TOOLS_FETCH=1`（env，TUI/脚本用）关闭自动下载；`VMBENCH_TOOLS_URL` 指定镜像 base（自动下载与 `vmbench tools fetch` 均生效，手动 `--url` 仍优先）。
-- filter 感知：只下载当前 `--filter` 实际会命中的工具；`--only ping,mail` 等不含 hardware 的体检不触发下载。非 Linux 平台保持原提示行为。
+- filter 感知：只下载当前 `--filter` 实际会命中的工具；`--only ping,mail` 等不含 hardware 的测评不触发下载。非 Linux 平台保持原提示行为。
 - `vmbench tools fetch` 保留为手动/预装路径（`--dest`、`--url` 不变）；uninstall 语义不变（自动下载的二进制同样随缓存根目录清理）。MCP server 暂不自动下载（后续版本考虑）。
 
-### feat(cli): `--preset full` 与体检进度/交互修复（接续 2026-11-18 Antigravity 中断会话的「全部优化」）
+### feat(cli): `--preset full` 与测评进度/交互修复（接续 2026-11-18 Antigravity 中断会话的「全部优化」）
 
-- **新增 `full` 预设**：九个 section 全跑，等价 TUI 配置页默认全选——脚本/CI 免 TTY 得到与交互界面一致的完整体检；`--preset` 列表与帮助、MCP capabilities 同步更新。
-- **hardware 段逐 workload 子事件**：体检里 hardware section 此前从 section.start 直接到 section.done，sysbench/fio 多分钟无输出；现在逐 workload 发射 `item.start/done/fail`（带指标/错误文本），CLI 进度逐行打印、TUI 事件日志同步展示，与 speed 段逐 provider 子事件对齐。
+- **新增 `full` 预设**：九个 section 全跑，等价 TUI 配置页默认全选——脚本/CI 免 TTY 得到与交互界面一致的完整测评；`--preset` 列表与帮助、MCP capabilities 同步更新。
+- **hardware 段逐 workload 子事件**：测评里 hardware section 此前从 section.start 直接到 section.done，sysbench/fio 多分钟无输出；现在逐 workload 发射 `item.start/done/fail`（带指标/错误文本），CLI 进度逐行打印、TUI 事件日志同步展示，与 speed 段逐 provider 子事件对齐。
 - **TUI 渲染判定补 stdout**：`stdinIsInteractiveTTY` 改为 stdin **且** stdout 都是终端（`interactiveTTY`）——`vmbench | tee` 这类 stdin 是终端、stdout 是管道的场景不再把转义序列喷进管道，改为给出 CLI 替代命令提示。
 - **修复 TUI 配置页 network_info 描述串位**：中英文描述误写成「CPU / 内存 / 内核」，实为网络身份段，更正为「公网 IP · ASN · NAT」/ "public IP · ASN · NAT"。
 
@@ -91,7 +95,7 @@
 - **进度可见性**：speed section 逐 provider（china_isp 下逐 carrier）发射 `item.start/done/fail` 子事件——CLI 进度逐项打印，TUI 事件日志同步展示，长 section 不再无输出。
 - **全局键**：主题 `t` / 语言 `l` 从 Dashboard 提升为全局键（除文本输入态），注册进 help 注册表。
 - **配置页**：全部取消勾选后回车直接 toast「至少选择一个 section」（此前静默无动作）。
-- **小屏与窄屏**：低于 `50x16` 提示终端过小；<40 行紧凑视图覆盖 run 与体检两种形态（取消确认内联）；<100 列分组窄列布局。
+- **小屏与窄屏**：低于 `50x16` 提示终端过小；<40 行紧凑视图覆盖 run 与测评两种形态（取消确认内联）；<100 列分组窄列布局。
 - **细节**：`s` 保存文件名带时间戳（`vmbench-report-YYYYMMDD-HHMMSS.json`）；toast 移到共享 View 层 footer 上方（不受页面滚动影响）；无 TTY（docker exec / CI / 管道）启动 TUI 直接给出 CLI 替代命令提示，不再喷 raw "could not open a new TTY"。
 
 ### share：默认链与回退
@@ -180,10 +184,10 @@
 ### TUI：报告历史页
 
 - **背景**：`--save-history` 保存的本地报告此前只有 CLI（`vmbench history list/show`）和被隐藏的 ComparePicker 两个查看途径，TUI 没有直接的「查看历史」入口。
-- **改动**：Dashboard 菜单新增「报告历史」（`tui/history.go`）——列表页展示 time/kind/tag/id（与 picker 同一 `loadHistoryCmd`/`historyListMsg` 加载链路，按当前页面分流，最新在前、上限 50 条，懒加载一次会话内复用）；`↵`/`v` 打开当前记录（run -> Results 页、体检 -> CheckupResults 页，复用 `viewRecordCmd`），`Esc` 逐级返回（报告页 -> History -> Dashboard）；空态提示 `--save-history` 与 `vmbench history add`。原 `reportCameFromPicker` 布尔泛化为 `reportFrom page`，picker 与 history 两个来源共用同一返回语义，原行为不变。
+- **改动**：Dashboard 菜单新增「报告历史」（`tui/history.go`）——列表页展示 time/kind/tag/id（与 picker 同一 `loadHistoryCmd`/`historyListMsg` 加载链路，按当前页面分流，最新在前、上限 50 条，懒加载一次会话内复用）；`↵`/`v` 打开当前记录（run -> Results 页、测评 -> CheckupResults 页，复用 `viewRecordCmd`），`Esc` 逐级返回（报告页 -> History -> Dashboard）；空态提示 `--save-history` 与 `vmbench history add`。原 `reportCameFromPicker` 布尔泛化为 `reportFrom page`，picker 与 history 两个来源共用同一返回语义，原行为不变。
 - **帮助/滚动**：`helpFor`/`helpSectionTitle`/`helpPageOrder` 注册新页（footer 与帮助页同源），`focusedContentLine` 接入 `historyFocusedLine` 光标跟随；i18n 新增 `tui.menu.history`、`tui.help.sec.history`、`tui.history.*` 双语 key。
 - **compare 临时隐藏**：新增根级 `features.go` 单开关 `FeatureCompare=false`，隐藏 CLI、历史和 TUI 中的入口。底层对齐逻辑和兼容性规则继续保留。
-- **测试**：`tui/history_test.go`（列表渲染 en+zh 边界、空态/错误态、enter 打开 run/体检并逐级返回、focused-line 与渲染互锁、dashboard 菜单进入懒加载）；`TestDashboardClickActivatesMenuItem` 改点历史菜单行并取消 skip；`TestCtrlCQuitsFromEveryPage` 经 `helpPageOrder` 自动覆盖新页。
+- **测试**：`tui/history_test.go`（列表渲染 en+zh 边界、空态/错误态、enter 打开 run/测评并逐级返回、focused-line 与渲染互锁、dashboard 菜单进入懒加载）；`TestDashboardClickActivatesMenuItem` 改点历史菜单行并取消 skip；`TestCtrlCQuitsFromEveryPage` 经 `helpPageOrder` 自动覆盖新页。
 
 ## v0.13.4（2026-09-10）
 
@@ -198,10 +202,10 @@
 
 ### TUI：首页 System 卡片显示公网 IP 与 ASN
 
-- **背景**：公网 IP / ASN 证据此前只在跑完体检后的 network_info 结果卡可见；打开 TUI 第一屏看不到「这台机器是谁」。买 VPS 后第一时间要确认的正是 IP、ASN 与归属，本版本把这份轻量证据搬到启动首页。
-- **数据层**：`bench/netio` 新增导出 `ProbePublicIdentityLite(ctx, ipVersion)`——复用 `probeNetworkIdentity` 核心链路（ipify 地址 + ipwho.is ASN/Org/ISP/国家元数据，v4/v6 双栈并行，单请求 8s 超时，元数据不完整 fail-closed），防御性置 nil 跳过体检用的补充探测（STUN NAT、RDAP/BGP 30s、CIDR 邻居、IPv6 子网），首页探测成本从 30s+ 降到两次轻量 HTTP。
+- **背景**：公网 IP / ASN 证据此前只在跑完测评后的 network_info 结果卡可见；打开 TUI 第一屏看不到「这台机器是谁」。买 VPS 后第一时间要确认的正是 IP、ASN 与归属，本版本把这份轻量证据搬到启动首页。
+- **数据层**：`bench/netio` 新增导出 `ProbePublicIdentityLite(ctx, ipVersion)`——复用 `probeNetworkIdentity` 核心链路（ipify 地址 + ipwho.is ASN/Org/ISP/国家元数据，v4/v6 双栈并行，单请求 8s 超时，元数据不完整 fail-closed），防御性置 nil 跳过测评用的补充探测（STUN NAT、RDAP/BGP 30s、CIDR 邻居、IPv6 子网），首页探测成本从 30s+ 降到两次轻量 HTTP。
 - **接线**：照 `loadSysinfo` 模式在 `Init()` 批处理里追加 `loadNetIdentity()`（整体 20s 预算兜底）→ `netIdentityDoneMsg` → Model 存 `netIdentState{loading, v4, v6}`；部分成功即采用（地址拿到、元数据超时 → 只显示 IP）。
-- **展示**：System 卡片网卡行后新增 `IPv4` / `IPv6` KV 行，格式与体检结果卡共用同一 `publicIdentityValue`（`IP  AS#### Org`，Org 缺省回退 ISP）；加载中显示 `detecting...` 占位（i18n en/zh-CN），离线静默隐藏整行（offline must not nag，对齐 nodecatalog 先例）。System Info 展开区另显示国家与 ISP。鼠标菜单命中区不受影响（卡片在菜单下方/右侧，不移动菜单行）。
+- **展示**：System 卡片网卡行后新增 `IPv4` / `IPv6` KV 行，格式与测评结果卡共用同一 `publicIdentityValue`（`IP  AS#### Org`，Org 缺省回退 ISP）；加载中显示 `detecting...` 占位（i18n en/zh-CN），离线静默隐藏整行（offline must not nag，对齐 nodecatalog 先例）。System Info 展开区另显示国家与 ISP。鼠标菜单命中区不受影响（卡片在菜单下方/右侧，不移动菜单行）。
 - **脱敏边界**：该行明文显示本机公网 IP——`--redact` 只覆盖保存/分享的报告导出面（JSON/HTML/console/history/MCP），不覆盖本机实时屏幕；与 System 卡片既有 hostname 明文同语义。
 - **测试**：`bench/netio/network_identity_test.go`（lite 探测不触碰补充 provider、离线返回空 partial 结果）；`tui/dashboard_render_test.go`（v4/v6 显示含 ISP 回退、加载占位、离线隐藏、展开区国家/ISP）；`tui/app_test.go`（消息落地更新模型与离线分支）。
 
@@ -228,14 +232,14 @@
 
 ### 报告脱敏：本机公网 IP 默认替换为文档保留段地址
 
-- **背景**：体检报告在多处原样记录本机公网 IP（结构化身份字段、IP quality 自由文本证据、BGP/CIDR 网段、反向 DNSBL 标签、内嵌 hardware Document），而报告会以 JSON/HTML 落盘、写入 history、经 TUI 展示并整体返回给 MCP 客户端——分享即泄露。
+- **背景**：测评报告在多处原样记录本机公网 IP（结构化身份字段、IP quality 自由文本证据、BGP/CIDR 网段、反向 DNSBL 标签、内嵌 hardware Document），而报告会以 JSON/HTML 落盘、写入 history、经 TUI 展示并整体返回给 MCP 客户端——分享即泄露。
 - **新包 `redact/`**：泛型 JSON 字节级替换——`Marshal → 三次有序替换 → Unmarshal 回原类型`。Pass A 网段/范围（仅当网段数学上包含某本机 IP 才替换，v4 长度保持 /24 下限、v6 /64 下限）、Pass B 反向 DNSBL 标签（`d.c.b.a.` 带尾点）、Pass C 带边界保护的裸 IP（URL、`::ffff:` 映射、相邻部分前缀均可正确处理）。泄漏面是长尾，字节级对未来新增字段自动覆盖。
 - **掩码形态**：IPv4 → `203.0.113.1,2,…`（RFC 5737 TEST-NET-3），IPv6 → `2001:db8::1,2,…`（RFC 3849），同一 IP 在一份报告内映射一致；文档保留段自身不脱敏 ⇒ 幂等。内网 IP、hostname、路由 hop、远端节点 IP 保留（不在本机地址集合内）。
 - **双入口收口**：`checkup.Run` 与 `vmbench.RunCore` 各自在产出报告前脱敏一次，天然覆盖 CLI JSON/HTML/console、`--save-history`、TUI 卡片与导出、MCP structuredContent、内嵌 run Document；嵌套 RunCore 传 `none` 由外层统一处理。checkup 侧 fail-closed：脱敏失败时丢弃网络身份与 IP quality 证据并告警，绝不返回明文。
 - **开关**：默认脱敏；CLI `--redact none` 逃生舱（stderr 打分享警告）；TUI 与 MCP 恒为脱敏。非法值退出码 2；en/zh-CN 双语 i18n。Go API `Options.Redact` 零值即默认脱敏（fail-safe）。
 - **测试**：`redact/redact_test.go` 覆盖映射一致性、三类 pass 形态、边界保护、幂等、往返完整性；`checkup/redact_test.go` 用含全部泄漏面的 fixture 断言脱敏后无明文、指标无损；CLI 校验测试（`--redact bogus` → 2）。
 
-### 体检 route 展示：ECS 式具体线路
+### 测评 route 展示：ECS 式具体线路
 
 - **线路成为第一公民**：route 部分三个输出面（TUI 结果卡 / console / HTML）统一展示回程具体线路（如 `电信CN2GIA [精品线路]`）。取值优先保守分类 `classification.label`（清理对齐空格），分类缺失或 inconclusive 时回退翻译 `observed_asns`（含 AS4809+AS4134→CN2GT、单 AS4809→CN2GIA 消歧，沿用上游 ECS 标签表），两者皆无显示本地化的「未知线路」。
 - **色调分级共享**：新增 `checkup.RouteLineText` / `RouteLineTone` 供三个输出面共用——精品/优质线路为成功色、163/4837/CMI 等普通干线为中性色、证据不足为警示色；HTML route 摘要表 badge 按分级着色，逐跳表中命中中国骨干网 ASN 的行加高亮 badge。
@@ -284,8 +288,8 @@
 
 ### "suite" 全面更名为 "checkup"（BREAKING）
 
-- **报告种类与组合概念更名**：v0.8.0 合并进根命令的组合测评概念由 "suite" 更名为 **checkup**（中文「体检」）。报告种类、TUI 页面（CheckupResults）、事件（`checkup_start` → `checkup_done` 等）、MCP capabilities 键（`checkup_sections` / `checkup_presets`）与全部双语文档同步更名；tagline 的 "benchmark suite" 属工具集含义，改为 "benchmark toolkit"（中文「工具集」），与报告种类无关。
-- **`report_kind` 线格式**：体检报告现在写 `"report_kind": "checkup"`；读取侧兼容旧值 `"suite"`——`history add` / `compare` / 历史记录继续接受 v0.10.0 及更早版本的报告，历史记录里的旧 `kind: "suite"` 读取时归一化为 checkup，旧 run 记录不受影响。
+- **报告种类与组合概念更名**：v0.8.0 合并进根命令的组合测评概念由 "suite" 更名为 **checkup**（中文「测评」）。报告种类、TUI 页面（CheckupResults）、事件（`checkup_start` → `checkup_done` 等）、MCP capabilities 键（`checkup_sections` / `checkup_presets`）与全部双语文档同步更名；tagline 的 "benchmark suite" 属工具集含义，改为 "benchmark toolkit"（中文「工具集」），与报告种类无关。
+- **`report_kind` 线格式**：测评报告现在写 `"report_kind": "checkup"`；读取侧兼容旧值 `"suite"`——`history add` / `compare` / 历史记录继续接受 v0.10.0 及更早版本的报告，历史记录里的旧 `kind: "suite"` 读取时归一化为 checkup，旧 run 记录不受影响。
 - **MCP `vmbench_suite` 弃用别名删除**（兑现 v0.8.0 公告）：`vmbench_run` 是唯一基准工具；旧客户端调用 `vmbench_suite` 会得到 unknown tool 错误。
 - **Go API（BREAKING）**：包路径 `suite/` → `checkup/`、`suitecompare/` → `checkupcompare/`，导出符号同步更名（`checkup.Run` / `checkup.Options` / `checkup.CheckupReport` / `history.KindCheckup` / `vmbench.EventCheckupStart` 等），旧 `Suite*` 标识符不再存在。
 - **顺带修复**：`install.sh` 安装完成的示例命令仍指向 v0.8.0 已删除的 `vmbench suite` 子命令（执行会以 exit 2 退出），改为根命令用法；`cmd/vmbench` 工具预检测试补上 `XDG_CACHE_HOME` 重定向，开发机已 fetch 过静态工具时测试不再误报。

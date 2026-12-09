@@ -19,7 +19,7 @@ other = "Speed"
 other = "IP Quality"
 
 [checkup.section.reachability]
-other = "Reachability"
+other = "Connectivity"
 
 [checkup.section.mail]
 other = "Mail Ports"

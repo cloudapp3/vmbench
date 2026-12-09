@@ -90,6 +90,28 @@ func TestRootHelpLocalized(t *testing.T) {
 	}
 }
 
+func TestRunHelpLocalized(t *testing.T) {
+	for _, tc := range []struct {
+		lang   string
+		header string
+	}{
+		{"en", "Usage: vmbench run [flags]"},
+		{"zh-CN", "用法: vmbench run [flags]"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			withLangEnv(t, tc.lang)
+			output, code := captureStdout(t, func() int { return run([]string{"run", "--help"}) })
+			if code != 0 {
+				t.Fatalf("run --help exit = %d, want 0", code)
+			}
+			line, _, _ := strings.Cut(output, "\n")
+			if line != tc.header {
+				t.Errorf("run --help first line = %q, want %q", line, tc.header)
+			}
+		})
+	}
+}
+
 func TestValidationErrorLocalized(t *testing.T) {
 	cases := []struct {
 		lang string

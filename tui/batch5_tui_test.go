@@ -42,7 +42,7 @@ func TestCheckupResultsTabSwitchesToDetailCardsOnCompactSSHWindow(t *testing.T) 
 		t.Fatal("pressing Tab on 28-row terminal must switch to Detail Cards view")
 	}
 	v2 := um.View()
-	if !strings.Contains(v2, "体检核心结论") {
+	if !strings.Contains(v2, "测评核心结论") {
 		t.Fatalf("Detail Cards view missing summary verdict card:\n%s", v2)
 	}
 

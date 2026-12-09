@@ -177,7 +177,7 @@ func printRootHelp(w io.Writer) {
 
 func printBenchUsage(w io.Writer, _ *flag.FlagSet) {
 	fmt.Fprintln(w, strings.Join([]string{
-		"Usage: vmbench run [flags]",
+		i18n.T("cli.usage.header") + " vmbench run [flags]",
 		"",
 		i18n.T("cli.usage.benchDetail"),
 		"",
@@ -195,7 +195,7 @@ func printBenchDetails(w io.Writer) {
 	var coreFlags []string
 	if zh {
 		coreFlags = []string{
-			row("-q, --quick", "快速全能体检 (~18s: 硬件 + 原生IP + 测速 + IP质量 + 流媒体解锁)"),
+			row("-q, --quick", "快速全能测评 (~18s: 硬件 + 原生IP + 测速 + IP质量 + 流媒体解锁)"),
 			row("--only <sections>", "仅跑指定模块 (逗号分隔: hw,netinfo,route,ping,speed,ip,reach,mail,media)"),
 			row("--skip <sections>", "跳过指定模块"),
 			row("--share", "跑完直接上传至 VPSHub 生成论坛晒单 Markdown 与高清 PNG 卡片"),
@@ -212,7 +212,7 @@ func printBenchDetails(w io.Writer) {
 		}
 	} else {
 		coreFlags = []string{
-			row("-q, --quick", "fast checkup (~18s: hardware + network + speed + IP quality + streaming)"),
+			row("-q, --quick", "fast benchmark (~18s: hardware + native IP + speed + IP quality + streaming)"),
 			row("--only <sections>", "run only selected sections (hw,netinfo,route,ping,speed,ip,reach,mail,media)"),
 			row("--skip <sections>", "skip selected sections"),
 			row("--share", "upload completed report to VPSHub for forum Markdown & PNG share card"),

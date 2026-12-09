@@ -10,7 +10,7 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 - 结构化报告
 - TUI / CLI 双入口，TUI 内支持主题切换、全页滚动、帮助页、鼠标操作、历史记录浏览与 workload 详情
 - 适合自动化采集和横向对比
-- 一条命令运行完整体检，`-q` 可做快速体检，`--only hardware` 可单独测试硬件
+- 一条命令运行完整测评，`-q` 可做快速测评，`--only hardware` 可单独测试硬件
 - 结构像 ECS：按模块、按场景、按原始指标展示
 
 ## 核心能力
@@ -44,7 +44,7 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 - Mail：顺序探测 25/465/587/2525/110/143/993/995，并区分 `open|refused|timeout|error`
 - Media：Netflix / YouTube / Disney+ / ChatGPT / TikTok / Prime 等
 
-完整体检按硬件、并行网络诊断、带宽测速的顺序执行。开启 Mail 与 IP 质量时，两项共享一次邮件端口探测。部分硬件采样和测速窗口已缩短，跨版本比较吞吐与延迟时应结合采样窗口及镜像来源。
+完整测评按硬件、并行网络诊断、带宽测速的顺序执行。开启 Mail 与 IP 质量时，两项共享一次邮件端口探测。部分硬件采样和测速窗口已缩短，跨版本比较吞吐与延迟时应结合采样窗口及镜像来源。
 
 ## 输出模型
 
@@ -61,7 +61,7 @@ vmbench 输出的是原始测量数据：
 
 原始指标是唯一事实来源。确定性派生评估（综合 index/等级）由独立的 `score` Go 包基于版本化基线生成。
 
-体检 JSON 使用 schema v2 envelope：`report_kind`、`report_id`、app build、system、timestamps/duration、规范化 config、catalog provenance 和九个 section，同时保留旧 `version`/Unix time 字段给 v1 consumer。Route 结果包含 `resolved_target/destination_reached/status`，Ping 结果包含 `connection_state`。体检 HTML 展示硬件 workload、网络身份、完整 route hops、ping、speed provider、IP quality、网站/TG、mail、media 及其 detail/error，而不是只给 section 摘要。
+测评 JSON 使用 schema v2 envelope：`report_kind`、`report_id`、app build、system、timestamps/duration、规范化 config、catalog provenance 和九个 section，同时保留旧 `version`/Unix time 字段给 v1 consumer。Route 结果包含 `resolved_target/destination_reached/status`，Ping 结果包含 `connection_state`。测评 HTML 展示硬件 workload、网络身份、完整 route hops、ping、speed provider、IP quality、网站/TG、mail、media 及其 detail/error，而不是只给 section 摘要。
 
 ## 界面语言
 
@@ -84,15 +84,15 @@ vmbench --node-catalog auto --node-revision 2026-07-13.1 --save-history
 vmbench mcp serve --transport stdio
 ```
 
-仅选择硬件时生成基准报告（`scope=hardware`），其余组合生成体检报告。未选预设或模块时，`--filter`、`--hardware-tool` 等硬件专用参数也会选择硬件模式。硬件 workload 串行执行。
+仅选择硬件时生成基准报告（`scope=hardware`），其余组合生成测评报告。未选预设或模块时，`--filter`、`--hardware-tool` 等硬件专用参数也会选择硬件模式。硬件 workload 串行执行。
 
-## 体检场景预设
+## 测评场景预设
 
-CLI 默认运行 `full` 完整体检。`-q` 选择快速体检。原有 `website`、`proxy`、`mail` 预设仍兼容显式调用。
+CLI 默认运行 `full` 完整测评。`-q` 选择快速测评。原有 `website`、`proxy`、`mail` 预设仍兼容显式调用。
 
 | Preset | 使用场景 | Sections |
 |---|---|---|
-| `full` | 完整体检，TUI 默认全选的等价物 | 全部九个 section |
+| `full` | 完整测评，TUI 默认全选的等价物 | 全部九个 section |
 | `quick` | 快速概览，接近 YABS 的轻量一键体验 | `hardware,network_info,speed,ip_quality,media` |
 | `website` | 建站 / 服务端部署 | `hardware,network_info,route,ping,speed,ip_quality,reachability,mail` |
 | `proxy` | 代理 / 解锁 / 网络体验 | `network_info,route,ping,speed,ip_quality,reachability,media` |
@@ -120,9 +120,9 @@ vmbench --only hardware --hardware-tool geekbench
 
 `speed` section 的输出会按 provider 分组展示下载、上传、延迟、状态和错误信息，便于区分 Cloudflare / Ookla / speedtest.cn / iperf3 的失败原因。`china_isp` 使用版本化 catalog 中的 `isp_download` 节点（speedtest.cn 直连端点，数据来自 MIT 的 speedtest.cn-CN-ID），按电信/联通/移动顺序下载，同运营商节点依次 fallback；`speedtest_isp` 将 Ookla `speedtest` CLI 固定到按运营商的 speedtest.net 节点 ID（数据来自 MIT 的 speedtest.net-CN-ID），需要本机安装 speedtest CLI。流媒体与 IP 质量可分别用 `--media-set jp,kr` 与 `--ip-quality-source builtin,securitycheck` 收敛范围（securityCheck 二进制需自行安装，缺失时记录 `unavailable` 而不影响 section）。
 
-体检只有在每个 enabled section 都是 `status=ok` 时成功。enabled section 的空状态、`skipped`、`partial`、`error` 都会使总体失败并让 CLI 返回非零；disabled section 才只发 `section.skip`。选择 iperf3 provider 但没有可用 host 会直接返回 speed error。
+测评只有在每个 enabled section 都是 `status=ok` 时成功。enabled section 的空状态、`skipped`、`partial`、`error` 都会使总体失败并让 CLI 返回非零；disabled section 才只发 `section.skip`。选择 iperf3 provider 但没有可用 host 会直接返回 speed error。
 
-默认 timeout 仍为 5 分钟：hardware 按 workload 应用，其余网络 section 各自派生 section timeout；调用方 cancel/deadline 会写成结构化 section error。体检 CLI 默认把 section 的 running/完成状态实时写到 stderr，`--quiet` 可关闭进度而不改变报告。
+默认 timeout 仍为 5 分钟：hardware 按 workload 应用，其余网络 section 各自派生 section timeout；调用方 cancel/deadline 会写成结构化 section error。测评 CLI 默认把 section 的 running/完成状态实时写到 stderr，`--quiet` 可关闭进度而不改变报告。
 
 Ping 会保留逐目标结果，全部目标失败时额外返回聚合错误。TCP connect 成功和 TCP RST/refused 都证明目标已响应，均计入 `received` 和延迟而不计为丢包；`connection_state` 区分 `open/refused/mixed/no_response`。TCP 全部静默（0 open、0 RST）的目标会追加一次系统 `ping` ICMP echo fallback：有回包则改记 `probe_protocol=icmp-echo`，延迟/loss 来自 ICMP 证据，`connection_state` 留空；ICMP 也无响应时维持 error。Route 会先解析实际目标并记录 `resolved_target`；只有到达该地址才是 `status=ok`，已有有效 hop 但未到达为 `partial`，无有效证据或探测失败为 `error`。Mail 对内置端口逐个顺序连接，避免共享目标对并发突发限流，逐项状态为 `open/refused/timeout/error`；DNS 失败保持为探测 `error`，不会伪装成端口 timeout。
 
@@ -140,9 +140,9 @@ Ping 会保留逐目标结果，全部目标失败时额外返回聚合错误。
 
 CLI 和 TUI 默认保存本地历史。CLI 支持 `--tag` 和 `--no-history`，用 `history`、`history <id>`、`history rm <id>` 管理报告。`share` 默认读取最近一份报告。CLI 的 JSON/HTML 导出和历史记录通过同目录临时文件原子写入。Unix 文件权限为 `0600`，其他平台依赖系统 ACL。
 
-分享需要显式授权，可运行 `vmbench share`、在测评时传入 `--share`，或在 TUI 体检结果页按 `u` 确认上传。客户端默认掩掉本机公网 IP 和结构化 hostname，MCP v1 不提供上传工具。默认链依次为 `bench_hub,dpaste,0x0,paste_rs`。独立的 `vmbench-hub` 也可接受分享内容，对结构化报告再次脱敏，并提供可复制论坛 Markdown 的结果页。
+分享需要显式授权，可运行 `vmbench share`、在测评时传入 `--share`，或在 TUI 测评结果页按 `u` 确认上传。客户端默认掩掉本机公网 IP 和结构化 hostname，MCP v1 不提供上传工具。默认链依次为 `bench_hub,dpaste,0x0,paste_rs`。独立的 `vmbench-hub` 也可接受分享内容，对结构化报告再次脱敏，并提供可复制论坛 Markdown 的结果页。
 
-CLI 和 Markdown 会根据实际采集结果展示机型配置、超售迹象、网络底细、回程线路及综合表现。终端加 `--verbose` 可展开诊断细节。查看 31 省延迟用 `--preset full` 或 `--only ping --ping-scope provinces`。随测随分享的 `--share` 和 TUI 上传优先向 `bench_hub` 发送脱敏 JSON，文本服务收到 Markdown。
+CLI 和 Markdown 会根据实际采集结果展示机型配置、超售迹象、网络底细、回程线路及综合表现。终端加 `--verbose` 可展开诊断细节。查看 China 大包延迟用 `--preset full` 或 `--only ping --ping-scope provinces`。随测随分享的 `--share` 和 TUI 上传优先向 `bench_hub` 发送脱敏 JSON，文本服务收到 Markdown。
 
 随测分享在开测前向 VPSHub 请求实时会话，上传后显示验真结果、可选的机型标签和论坛发帖代码。历史报告和 TUI 的测后分享不包含开测会话。论坛 Markdown 保留顶部摘要并折叠分项原始表。
 
@@ -168,7 +168,7 @@ Route/Ping 报告区分 catalog protocol 与实际 `probe_protocol/probe_tool`�
 |---|---|
 | `vmbench_capabilities` | 输出版本、checkup sections、presets、hardware tools、speed providers、workload 列表 |
 | `vmbench_sysinfo` | 输出当前主机系统信息和 warning |
-| `vmbench_run` | 运行基准（MCP 默认 `iterations=1`；不带 section 参数只跑 hardware，preset/only/skip 选择网络 section 后返回体检报告） |
+| `vmbench_run` | 运行基准（MCP 默认 `iterations=1`；不带 section 参数只跑 hardware，preset/only/skip 选择网络 section 后返回测评报告） |
 
 MCP 输出仍然遵守 vmbench 的产品原则：只返回原始指标和结构化诊断；派生评估可通过独立的 `score` Go 包执行。IP Quality 的风险评分属于业务诊断，不是 benchmark 总分。
 
@@ -177,8 +177,8 @@ MCP 输出仍然遵守 vmbench 的产品原则：只返回原始指标和结构�
 - stdout 只写 MCP JSON-RPC，日志/错误写 stderr。
 - 不接受任意 shell 命令。
 - `hardware_tools`、section、preset、speed provider 都限制在内置枚举。
-- CLI、TUI、MCP 共同使用规范化后的体检配置字段：iterations、timeout、hardware tools、speed providers、iperf hosts、IP version、sections、route selection、`catalog_source`、`catalog_revision`。
-- 三个入口复用同一校验/归一化契约，但按交互场景暴露字段子集；Go TUI 在低于 40 行时使用紧凑体检视图，配置、运行和结果页可在 `80x24` 内完整操作和查看状态。
+- CLI、TUI、MCP 共同使用规范化后的测评配置字段：iterations、timeout、hardware tools、speed providers、iperf hosts、IP version、sections、route selection、`catalog_source`、`catalog_revision`。
+- 三个入口复用同一校验/归一化契约，但按交互场景暴露字段子集；Go TUI 在低于 40 行时使用紧凑测评视图，配置、运行和结果页可在 `80x24` 内完整操作和查看状态。
 - catalog source 只接受 `embedded`、`auto` 或显式路径；revision pin 不匹配会在网络 probe 前失败。
 - 省略 `iterations` / `timeout_ms` 时分别默认 1 / 5 分钟；显式非正或超出上限的值、非法 regex、混入未知项的枚举数组会使整个调用失败，不会静默丢弃非法项后继续测量。
 - `iterations` 最大 9，`timeout_ms` 最大 15 分钟。

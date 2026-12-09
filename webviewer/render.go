@@ -104,7 +104,7 @@ var landingTmpl = template.Must(template.New("landing").Parse(`<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>vmbench — VPS 体检报告与一键测评</title>
+<title>vmbench — VPS 测评报告与一键测评</title>
 <style>
   :root { color-scheme: light dark; --bg: #1e1f29; --surface: #282a36; --surface2: #343746; --border: #44475a; --fg: #f8f8f2; --muted: #9aa5ce; --primary: #bd93f9; --accent: #8be9fd; }
   @media (prefers-color-scheme: light) {
@@ -132,13 +132,13 @@ var landingTmpl = template.Must(template.New("landing").Parse(`<!DOCTYPE html>
     <h1>vmbench</h1>
     <button type="button" class="btn" id="theme-toggle-btn">切换明暗主题</button>
   </div>
-  <p class="sub">VPS 硬件算力、超售诊断、三网回程、大陆 31 省大包延迟、国际互连与多库 IP 纯净度一键体检</p>
+  <p class="sub">VPS 硬件算力、超售诊断、三网回程、China 三网大包延迟、国际互连与多库 IP 纯净度一键测评</p>
   <div class="card">
     <strong>1. 一键安装</strong>
     <pre>curl -fsSL {{.PublicBase}}/sh | bash</pre>
   </div>
   <div class="card">
-    <strong>2. 完整体检并生成可视化分享页</strong>
+    <strong>2. 完整测评并生成可视化分享页</strong>
     <pre>vmbench --preset full --share</pre>
   </div>
   <div class="links">
@@ -177,8 +177,8 @@ var reportCardTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>vmbench 体检报告 #{{.ID}}</title>
-<meta name="description" content="{{if .Digest}}{{.Digest}}{{else}}vmbench VPS 实测体检报告 #{{.ID}}{{end}}">
+<title>vmbench 测评报告 #{{.ID}}</title>
+<meta name="description" content="{{if .Digest}}{{.Digest}}{{else}}vmbench VPS 实测测评报告 #{{.ID}}{{end}}">
 <style>
   :root {
   color-scheme: light dark;
@@ -264,7 +264,7 @@ var reportCardTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
 <div class="shell">
   <div class="topbar">
     <div>
-      <div class="brand">vmbench 机器体检报告 #{{.ID}}</div>
+      <div class="brand">vmbench 机器测评报告 #{{.ID}}</div>
       <div class="meta">{{.KindLabel}} · {{.CreatedUTC}} · 公网 IP 与主机名已自动脱敏</div>
     </div>
     <div class="toolbar">
@@ -376,7 +376,7 @@ var reportCardTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
 
   {{if or .ProvBrief .ProvRows}}
   <div class="panel">
-    <h2 id="province-panel"><span>大陆 31 省三网大包回程延迟</span>{{if .ProvBrief}}<span style="font-size:12.5px;color:var(--muted);font-weight:500">均值：{{.ProvBrief}}</span>{{end}}</h2>
+    <h2 id="province-panel"><span>China三网大包回程延迟</span>{{if .ProvBrief}}<span style="font-size:12.5px;color:var(--muted);font-weight:500">均值：{{.ProvBrief}}</span>{{end}}</h2>
     {{if .ProvRows}}
     <div class="table-wrapper" role="region" aria-labelledby="province-panel" tabindex="0">
       <table>
@@ -709,7 +709,7 @@ func (s *Server) renderReportCardHTML(w http.ResponseWriter, r *http.Request, it
 		asnLink = fmt.Sprintf("%s/asn/AS%d", strings.TrimSuffix(s.cfg.IPHubURL, "/"), item.PrimaryASN)
 	}
 	vpsHubURL := strings.TrimSuffix(s.cfg.VPSHubURL, "/")
-	kindLabel := "综合体检"
+	kindLabel := "综合测评"
 	if item.Kind == "run" {
 		kindLabel = "硬件基准"
 	}

@@ -24,7 +24,7 @@ func TestBatch9DefaultThemeStaysDraculaAndBannerIsCompact(t *testing.T) {
 	m.width = 120
 	m.height = 30
 	v := m.View()
-	if !strings.Contains(v, "快捷体检台") || !strings.Contains(v, "[r] 一键开跑") {
+	if !strings.Contains(v, "快捷测评台") || !strings.Contains(v, "[r] 一键开跑") {
 		t.Fatalf("Dashboard missing Quick-Launch Cockpit card:\n%s", v)
 	}
 
@@ -71,11 +71,11 @@ func TestBatch9ConfigSplitPaneAndRunningTelemetryCockpit(t *testing.T) {
 	updated, _ := updateCheckupEvent(mr, checkup.Event{
 		Kind:    checkup.EventItemStart,
 		Section: checkup.SectionPing,
-		Item:    "31省大包矩阵",
+		Item:    "China大包矩阵",
 	})
 	mr = updated.(Model)
 	vr := mr.View()
-	if !strings.Contains(vr, "体检阶段状态树") || !strings.Contains(vr, "实时实测动态流") || !strings.Contains(vr, "31省大包矩阵") {
+	if !strings.Contains(vr, "测评阶段状态树") || !strings.Contains(vr, "实时实测动态流") || !strings.Contains(vr, "China大包矩阵") {
 		t.Fatalf("110-col Running missing split-pane live telemetry cockpit:\n%s", vr)
 	}
 }

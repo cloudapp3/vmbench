@@ -80,7 +80,7 @@ func TestWriteConsoleIncludesNetworkEvidence(t *testing.T) {
 		t.Fatalf("WriteConsole() error = %v", err)
 	}
 	got := output.String()
-	for _, want := range []string{"[Network Info]", "AS64500", "translated", "ipwhois_v4", "[Reachability]", "https://github.com/", "12.5 ms"} {
+	for _, want := range []string{"[Network Info]", "AS64500", "translated", "ipwhois_v4", "[Connectivity]", "https://github.com/", "12.5 ms"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("console output missing %q:\n%s", want, got)
 		}

@@ -67,7 +67,7 @@ other = "VMBench Report"
 other = "VMBench {{.Version}} — Benchmark Report"
 
 [report.markdown.checkupTitle]
-other = "VMBench {{.Version}} — Checkup Report"
+other = "VMBench {{.Version}} — Benchmark Report"
 
 [report.markdown.system]
 other = "System"
@@ -106,7 +106,7 @@ other = "Workload Details"
 other = "incompatible units"
 
 [report.checkup.title]
-other = "VMBench Checkup"
+other = "vmbench VPS Benchmark"
 
 [report.checkup.status]
 other = "Status"
@@ -325,10 +325,10 @@ other = "Raw Metrics"
 other = "Section"
 
 [report.sh.title]
-other = "VMBench Checkup Report"
+other = "VMBench Benchmark Report"
 
 [report.sh.hero]
-other = "VMBench Checkup"
+other = "vmbench VPS Benchmark"
 
 [report.sh.heroSub]
 other = "Raw measurements and structured diagnostics"
@@ -517,49 +517,49 @@ other = "Selected node IDs"
 other = "STUN NAT:"
 
 [report.sh.stunDetail]
-other = "STUN 明细:"
+other = "STUN Details:"
 
 [report.sh.mapping]
-other = "映射"
+other = "mapping"
 
 [report.sh.filtering]
-other = "过滤"
+other = "filtering"
 
 [report.sh.hairpin]
-other = "回环"
+other = "hairpin"
 
 [report.sh.bgpPrefix]
 other = "IP BGP:"
 
 [report.sh.bgpDetail]
-other = "BGP 明细:"
+other = "BGP Details:"
 
 [report.sh.prefix]
-other = "前缀"
+other = "prefix"
 
 [report.sh.registered]
-other = "注册于"
+other = "registered"
 
 [report.sh.tier1Upstreams]
-other = "Tier1 上游"
+other = "Tier1 upstreams"
 
 [report.sh.activeNeighborsPrefix]
-other = "活跃邻居"
+other = "active neighbors"
 
 [report.sh.neighborsSubnet]
-other = "{{.Prefix}} 子网内 {{.Active}}/{{.Total}}"
+other = "{{.Active}}/{{.Total}} in {{.Prefix}} subnet"
 
 [report.sh.neighborsAnnounced]
-other = "{{.Prefix}} 宣告内 {{.Active}}/{{.Total}}"
+other = "{{.Active}}/{{.Total}} in {{.Prefix}} prefix"
 
 [report.sh.unavailable]
-other = "不可用"
+other = "unavailable"
 
 [report.sh.neighborsDetail]
-other = "邻居明细:"
+other = "Neighbor Details:"
 
 [report.sh.ipv6SubnetPrefix]
-other = "IPv6 子网:"
+other = "IPv6 Subnet:"
 
 [report.ipOrigin.label]
 other = "IP Origin"
@@ -583,7 +583,7 @@ other = "Digest"
 other = "Unlock {{.Available}}/{{.Total}}"
 
 [report.ping.provinceTitle]
-other = "Mainland 31-Province Large-Packet Return Delay"
+other = "China 3-Carrier Large-Packet Return Latency"
 
 [report.ping.col.province]
 other = "Province"
@@ -601,7 +601,7 @@ other = "Mobile (CM)"
 other = "Probe Mode"
 
 [report.ping.provinceAvg]
-other = "31-Prov Avg"
+other = "China Avg"
 
 [report.ipUsage.label]
 other = "IP Usage"

@@ -292,9 +292,9 @@ func renderTUIVerdictCard(r checkup.CheckupReport, width int) string {
 		return ""
 	}
 	zh := i18n.Lang() == "zh-CN"
-	cardTitle := "Checkup Summary"
+	cardTitle := "Benchmark Summary"
 	if zh {
-		cardTitle = "体检核心结论"
+		cardTitle = "测评核心结论"
 	}
 	valBudget := cardWidth(width) - 18
 	if valBudget < 16 {
@@ -347,7 +347,7 @@ func viewCheckupResults(m Model) string {
 	statusColor := t.Success
 	statusIcon := "✓"
 	zh := i18n.Lang() == "zh-CN"
-	statusWord := "体检完成"
+	statusWord := "测评完成"
 	if !zh {
 		statusWord = "COMPLETED"
 	}

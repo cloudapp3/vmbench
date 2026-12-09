@@ -4,7 +4,7 @@
 other = "Run Benchmark"
 
 [tui.menu.benchmarkDesc]
-other = "Hardware-first, with optional VPS checkup sections"
+other = "Hardware-first, with optional VPS benchmark sections"
 
 [tui.menu.compare]
 other = "Compare Reports"
@@ -151,7 +151,7 @@ other = "Benchmark Results"
 [tui.help.sec.compare]
 other = "Compare Reports"
 [tui.help.sec.checkupResults]
-other = "Checkup Results"
+other = "VPS Benchmark Report"
 [tui.help.sec.history]
 other = "Report History"
 
@@ -195,7 +195,7 @@ other = "Cancel run"
 other = "Keep running"
 
 [tui.modal.cancelCheckup]
-other = "Cancel checkup?"
+other = "Cancel benchmark?"
 
 [tui.modal.cancelCheckupBody]
 other = "Running section will be aborted."
@@ -354,7 +354,7 @@ other = "enter two report paths, tab to switch, enter to compare"
 other = "pick two records first"
 
 [tui.compare.mixedKinds]
-other = "cannot compare a run report with a checkup report"
+other = "cannot compare a run report with a benchmark report"
 
 [tui.compare.noHistory]
 other = "No history records yet — run a test and they appear here."
@@ -567,7 +567,7 @@ other = "Load"
 other = "Swap"
 
 [tui.checkupRunning.title]
-other = "◈ Running Checkup"
+other = "◈ Running VPS Benchmark"
 
 [tui.checkupRunning.recentEvents]
 other = "Recent events"
@@ -576,7 +576,7 @@ other = "Recent events"
 other = "running..."
 
 [tui.checkupRunning.complete]
-other = "checkup complete"
+other = "benchmark complete"
 
 [tui.config.title]
 other = "◈ Benchmark Configuration"
@@ -645,7 +645,7 @@ other = "Cloudflare · Speedtest"
 other = "IP risk & purity"
 
 [tui.config.sectionDesc.reachability]
-other = "website availability"
+other = "site & Telegram connectivity"
 
 [tui.config.sectionDesc.mail]
 other = "port 25/587 probes"
@@ -654,10 +654,10 @@ other = "port 25/587 probes"
 other = "Netflix · Disney+ · ChatGPT"
 
 [tui.checkupResults.title]
-other = "◈ Checkup Report"
+other = "◈ VPS Benchmark Report"
 
 [tui.checkupResults.noResults]
-other = "No checkup results."
+other = "No benchmark results."
 
 [tui.checkupResults.noSections]
 other = "No enabled sections."
@@ -741,10 +741,10 @@ other = "Ping Scope"
 other = "Core Hubs"
 
 [tui.config.pingScope.all]
-other = "Core + 31-Prov"
+other = "Core + China Large-Pkt"
 
 [tui.config.pingScope.provinces]
-other = "31-Prov Matrix"
+other = "China Large-Pkt Only"
 
 [tui.config.speedMode.cfAndGlobal]
 other = "CF + Global"
@@ -759,4 +759,4 @@ other = "Global Only"
 other = "toggle global 6-hub interconnect speed"
 
 [tui.hint.pingScope]
-other = "cycle Mainland 31-province ping scope"
+other = "cycle China 3-carrier large-packet ping scope"

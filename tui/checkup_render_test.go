@@ -48,7 +48,7 @@ func TestCheckupPagesFitCompactTerminalWidth(t *testing.T) {
 				{id: checkup.SectionPing, label: "Ping", status: "running"},
 				{id: checkup.SectionSpeed, label: "Speed", status: "waiting"},
 				{id: checkup.SectionIPQuality, label: "IP Quality", status: "waiting"},
-				{id: checkup.SectionReachability, label: "Reachability", status: "waiting"},
+				{id: checkup.SectionReachability, label: "Connectivity", status: "waiting"},
 				{id: checkup.SectionMail, label: "Mail Ports", status: "skip"},
 			}
 		}},
@@ -207,13 +207,13 @@ func TestCheckupPagesFit80x24Terminal(t *testing.T) {
 				m.runKind = "checkup"
 				m.checkupSections = compactCheckupSectionsFixture()
 			},
-			expected: []string{"Running Checkup", "Hardware", "Reachability", "Mail Ports"},
+			expected: []string{"Running VPS Benchmark", "Hardware", "Connectivity", "Mail Ports"},
 		},
 		{
 			name:     "results",
 			page:     pageCheckupResults,
 			setup:    func(m *Model) { m.checkupReport = &report },
-			expected: []string{"Checkup Report", "Hardware", "Network Info", "Media Unlock"},
+			expected: []string{"VPS Benchmark Report", "Hardware", "Network Info", "Media Unlock"},
 		},
 	}
 
@@ -365,7 +365,7 @@ func TestCompactCheckupRunningWorstCaseFits80x24(t *testing.T) {
 
 	view := m.View()
 	assertRenderBounds(t, view, 80, 24)
-	for _, expected := range []string{"Media Unlock", "Recent events", "Cancel checkup?"} {
+	for _, expected := range []string{"Media Unlock", "Recent events", "Cancel benchmark?"} {
 		if !strings.Contains(view, expected) {
 			t.Errorf("worst-case compact running view does not contain %q", expected)
 		}

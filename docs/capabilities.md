@@ -12,7 +12,7 @@
 3. [CLI 命令体系](#3-cli-命令体系)
 4. [硬件测评能力](#4-硬件测评能力)
 5. [网络诊断能力](#5-网络诊断能力)
-6. [VPS 体检（checkup）](#6-vps-体检checkup)
+6. [VPS 测评（checkup）](#6-vps-测评checkup)
 7. [报告输出体系](#7-报告输出体系)
 8. [TUI 交互界面](#8-tui-交互界面)
 9. [MCP 大模型接入](#9-mcp-大模型接入)
@@ -75,7 +75,7 @@ vmbench 是一款**跨平台 VPS 基准测试工具**，使用 Go 编写，面�
 | 网络身份 | 虚拟化、公网 IPv4/IPv6、ASN/provider/location、保守 NAT evidence |
 | 版本化节点 | embedded/auto/path、revision pin、Ed25519 signed update/verify/health |
 | 路由追踪 | 广州/北京/上海/成都、三网/CERNET/CSTNET、IPv4/IPv6 traceroute 与到达证据 |
-| 延迟测试 | 核心节点的 TCP 延迟、抖动和丢包，可选 31 省三网大包矩阵 |
+| 延迟测试 | 核心节点的 TCP 延迟、抖动和丢包，可选 China 三网大包矩阵 |
 | 下载测速 | Cloudflare 多线程下载 |
 | 上传测速 | Cloudflare 上传 |
 | Speedtest.net | Ookla Speedtest CLI JSON 解析 |
@@ -126,7 +126,7 @@ vmbench update [--check] [--version TAG]     # 从 GitHub Releases 自升级
 vmbench version                              # 显示版本号
 ```
 
-v0.8.0 起 `run` / `suite` 子命令合并进根命令。报告种类规则：解析 preset/only/skip 后，生效 section 恰好只有 `hardware` → 产出 benchmark（run 报告，与 v0.7.0 的 `vmbench run` 字节级兼容）；否则产出体检报告。唯一显式 flag 是 `--lang` 时打开对应语言的 TUI 而不开跑基准；多余位置参数会被拒绝。
+v0.8.0 起 `run` / `suite` 子命令合并进根命令。报告种类规则：解析 preset/only/skip 后，生效 section 恰好只有 `hardware` → 产出 benchmark（run 报告，与 v0.7.0 的 `vmbench run` 字节级兼容）；否则产出测评报告。唯一显式 flag 是 `--lang` 时打开对应语言的 TUI 而不开跑基准；多余位置参数会被拒绝。
 
 ### 基准参数（根命令）
 
@@ -168,14 +168,14 @@ v0.8.0 起 `run` / `suite` 子命令合并进根命令。报告种类规则：�
 | `nodes verify` | 校验严格 schema/revision；提供 signature + Ed25519 key 时同时验签 |
 | `nodes update` | 下载 manifest，验签/校验后原子更新 cache（Unix mode `0600`） |
 | `nodes health` | 对筛选节点执行受限并发 HTTP HEAD、DNS 或 TCP 可用性检查 |
-| `history add FILE [--tag TAG]` | 导入已有 benchmark/体检 JSON |
+| `history add FILE [--tag TAG]` | 导入已有 benchmark/测评 JSON |
 | `history list` | 按报告时间列出本地记录 |
 | `history show ID` | 输出某条记录中的原始报告 |
 | `history delete ID` | 删除指定记录 |
 
 ### `share` 子命令（显式分享）
 
-`vmbench share <report.json|->` 把保存的 run/体检报告投影成 paste payload 并上传，返回链接。上传只会由该子命令显式触发——基准、TUI、MCP 均不调用 share，零默认上传。
+`vmbench share <report.json|->` 把保存的 run/测评报告投影成 paste payload 并上传，返回链接。上传只会由该子命令显式触发——基准、TUI、MCP 均不调用 share，零默认上传。
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
@@ -406,9 +406,9 @@ Linux 的 dd read 使用 `iflag=direct`，避免页缓存产生远高于真实�
 | `Net Traceroute` | 三网回程路由追踪 | 系统 traceroute 命令 |
 | `Net IP Quality` | IP 信誉/DNSBL/风险评分 | HTTP API |
 | `Net Streaming Unlock` | 流媒体平台解锁检测 | HTTP |
-| 体检 `network_info` section | 公网 IPv4/IPv6、ASN/provider/location、NAT evidence | HTTP API + 本机地址 |
-| 体检 `reachability` section | Website HTTPS / Telegram DC TCP | HTTPS / TCP Connect |
-| 体检 `mail` section | 邮件端口可达性探测 | TCP Connect |
+| 测评 `network_info` section | 公网 IPv4/IPv6、ASN/provider/location、NAT evidence | HTTP API + 本机地址 |
+| 测评 `reachability` section | Website HTTPS / Telegram DC TCP | HTTPS / TCP Connect |
+| 测评 `mail` section | 邮件端口可达性探测 | TCP Connect |
 
 ### 路由追踪（Traceroute）
 
@@ -438,7 +438,7 @@ Manifest 字段为 `schema_version/revision/generated_at/expires_at/nodes[]`。�
 
 ### 网络身份与可达性
 
-`network_info` 只在显式体检网络 section 中执行；hardware-only `run` 不会增加公网身份请求。它结合本机 virtualization 与公网 provider 结果，分别记录 IPv4/IPv6 地址、ASN/provider/location，并以 `direct/translated/unknown` 表达可验证的 NAT 证据，不声称无法证明的 cone/symmetric NAT 类型。
+`network_info` 只在显式测评网络 section 中执行；hardware-only `run` 不会增加公网身份请求。它结合本机 virtualization 与公网 provider 结果，分别记录 IPv4/IPv6 地址、ASN/provider/location，并以 `direct/translated/unknown` 表达可验证的 NAT 证据，不声称无法证明的 cone/symmetric NAT 类型。
 
 `reachability` 默认测试 Google、GitHub、Cloudflare HTTPS 与 Telegram DC1-DC5 TCP 443。每个结果保留 target ID/category/protocol/endpoint/status/latency，HTTP probe 另带 status code，任何受限网络失败进入独立 error。
 
@@ -478,7 +478,7 @@ IP Quality 采用 fail-closed：元数据、公网 IPv4、DNSBL 或 Port 25 探�
 
 ---
 
-## 6. VPS 体检（checkup）
+## 6. VPS 测评（checkup）
 
 ### 九个 Section
 
@@ -498,7 +498,7 @@ IP Quality 采用 fail-closed：元数据、公网 IPv4、DNSBL 或 Port 25 探�
 
 | 预设 | 使用场景 | 包含的 Section |
 |------|---------|---------------|
-| `full` | 完整体检（TUI 默认全选的等价物） | 全部九个 section |
+| `full` | 完整测评（TUI 默认全选的等价物） | 全部九个 section |
 | `quick` | 快速概览 | `hardware, network_info, speed, ip_quality` |
 | `website` | 建站/服务端 | `hardware, network_info, route, ping, speed, ip_quality, reachability, mail` |
 | `proxy` | 代理/解锁 | `network_info, route, ping, speed, ip_quality, reachability, media` |
@@ -548,7 +548,7 @@ speed
 
 默认只启用 `cloudflare`。同时选择多个 provider 时，顶层 summary 会写入 `aggregation: "best_per_metric"`；下载、上传与延迟可能分别来自不同 provider。选择 `iperf3` 但没有可用 host 时直接返回 provider/section error。
 
-体检只有所有 enabled section 都为 `status=ok` 才成功。enabled 的空状态、`skipped`、`partial`、`error` 都使总体失败、发 `section.fail`；报告仍会写出，CLI 返回退出码 3（报告已写出但存在失败）。disabled section 才发 `section.skip`。默认 timeout 为 5 分钟：hardware 按 workload 应用，其他网络 section 各自派生 section context，deadline/cancel 写入结构化 error。CLI 默认把 section start/完成/失败实时写到 stderr，`--quiet` 可关闭进度；speed section 额外发逐 provider（china_isp 下逐 carrier）的 `item.start` / `item.done` / `item.fail` 子事件，CLI 进度与 TUI 事件日志都会展示。Ping 全目标失败会保留逐目标 results 并返回聚合 error。Ctrl+C / SIGTERM 触发优雅取消：已完成部分照常写入报告，CLI 退出码 130。
+测评只有所有 enabled section 都为 `status=ok` 才成功。enabled 的空状态、`skipped`、`partial`、`error` 都使总体失败、发 `section.fail`；报告仍会写出，CLI 返回退出码 3（报告已写出但存在失败）。disabled section 才发 `section.skip`。默认 timeout 为 5 分钟：hardware 按 workload 应用，其他网络 section 各自派生 section context，deadline/cancel 写入结构化 error。CLI 默认把 section start/完成/失败实时写到 stderr，`--quiet` 可关闭进度；speed section 额外发逐 provider（china_isp 下逐 carrier）的 `item.start` / `item.done` / `item.fail` 子事件，CLI 进度与 TUI 事件日志都会展示。Ping 全目标失败会保留逐目标 results 并返回聚合 error。Ctrl+C / SIGTERM 触发优雅取消：已完成部分照常写入报告，CLI 退出码 130。
 
 ---
 
@@ -611,7 +611,7 @@ speed
 - 扩展项表格
 - 警告列表
 - 响应式布局
-- 体检 HTML 额外展示 app/catalog metadata、hardware workloads、network identity、完整 route hops、ping、speed group/provider、IP quality、reachability、mail/media 及 detail/error
+- 测评 HTML 额外展示 app/catalog metadata、hardware workloads、network identity、完整 route hops、ping、speed group/provider、IP quality、reachability、mail/media 及 detail/error
 
 #### Markdown（`--markdown report.md`）
 
@@ -635,16 +635,16 @@ vmbench score --baseline my.json --baseline-rev 2026-09.1 report.json
 
 `score` 是**确定性派生层**：`Evaluate` 为纯函数，同一报告 + 同一基线 ⇒ 字节级相同输出；全程无网络、无时钟。要点：
 
-- **维度加权**：cpu .30 / memory .20 / disk .30 / network .12（仅体检报告）/ stability .08；评级 S≥90 / A≥80 / B≥65 / C≥50 / D。
+- **维度加权**：cpu .30 / memory .20 / disk .30 / network .12（仅测评报告）/ stability .08；评级 S≥90 / A≥80 / B≥65 / C≥50 / D。
 - **归一化**：吞吐类走 log 曲线（floor→0、ceiling→100）；延迟/丢包类走固定阈值带（exc/good/fair/cut 分段线性过点 100/70/40/0）。单位纪律：指标只匹配基线声明的单位（MiB/s ≠ MB/s），错配记为缺项并出 warning。
-- **stability 维度**：CPU steal%（/proc/stat 探针）、样本变异系数（samples_ms）、ping 丢包（仅体检）。Ping 平均延迟是地理属性，不入综合分，仅用于 proxy 场景否决。
+- **stability 维度**：CPU steal%（/proc/stat 探针）、样本变异系数（samples_ms）、ping 丢包（仅测评）。Ping 平均延迟是地理属性，不入综合分，仅用于 proxy 场景否决。
 - **场景 profile**（web/build/proxy/storage）：维度重加权 + 一票否决（触发仅封顶评级至 C，不改 index；Q1 延迟与 Q32 IOPS 各有专属否决线）。
 - **覆盖率不撒谎**：期望指标集 = 报告 config 的 hardware_tools ∩ requires_kind ∩ platform；optional 指标缺失不拉低覆盖率。CPU 维度无数据或性能维度 <2 有数据时综合分置空（`composite` 缺失 + warning）；部分维度缺失时 reweight 并在 `basis`/`excluded` 显式披露。
 - **基线数据**：内嵌 `score/baselines.json`（schema_version 1，revision `2026-09.1`），可 `--baseline` 换用外部文件、`--baseline-rev` 钉住版本（不匹配即失败）。锚点为知情占位值，待真实 VPS 语料校准。设计细节见 `docs/score-design.md`。
 
-### 体检报告结构
+### 测评报告结构
 
-体检报告使用独立的 schema-v2 envelope，并保留 v1 兼容字段：
+测评报告使用独立的 schema-v2 envelope，并保留 v1 兼容字段：
 
 ```
 CheckupReport
@@ -658,7 +658,7 @@ CheckupReport
 ├── message         # 状态描述
 ├── started_time    # 开始时间戳
 ├── finished_time   # 结束时间戳
-├── config          # 体检配置
+├── config          # 测评配置
 ├── hardware        # HardwareSection（内嵌 Report）
 ├── network_info    # NetworkInfoSection（IPv4/v6/ASN/NAT）
 ├── route           # RouteSection（路由追踪结果）
@@ -675,7 +675,7 @@ CheckupReport
 
 ### 本地历史
 
-历史目录按平台 data directory 选择，也可用 `VMBENCH_HISTORY_DIR` 覆盖，以 temp + fsync + rename 原子写入。Unix 使用目录 mode `0700`、记录 mode `0600`；其他平台依赖系统 ACL。基准与体检均支持 `--save-history` 自动存储生成报告；`history add` 可导入旧报告，list/show/delete 管理记录。
+历史目录按平台 data directory 选择，也可用 `VMBENCH_HISTORY_DIR` 覆盖，以 temp + fsync + rename 原子写入。Unix 使用目录 mode `0700`、记录 mode `0600`；其他平台依赖系统 ACL。基准与测评均支持 `--save-history` 自动存储生成报告；`history add` 可导入旧报告，list/show/delete 管理记录。
 
 ---
 
@@ -711,12 +711,12 @@ Dashboard（主菜单）
 
 - 垂直平铺的极简清单：首行「开始评测」光标默认停留（打开页面直接回车即跑），其下 9 个测试项一行一项（`空格`/`回车` 勾选，`1-9` 数字键快切），底部一个可展开的「高级设置」行（`←→` 循环改值：迭代次数 1-9 / IP v4·v6·dual / 超时 1·5·10·15m / 节点目录 内置·自动更新）
 - 默认全部测试项勾选；开始行实时显示启用项数与预计总时长（优先历史均值）
-- 硬件工具、workload 过滤、providers/route/media/IP 来源等细节不再暴露给用户，归一化时自动采用与 CLI/MCP 相同的文档化默认值；生效 section 恰好只有 hardware 时产出 run 报告，否则产出体检报告（与 CLI 同一规则）
+- 硬件工具、workload 过滤、providers/route/media/IP 来源等细节不再暴露给用户，归一化时自动采用与 CLI/MCP 相同的文档化默认值；生效 section 恰好只有 hardware 时产出 run 报告，否则产出测评报告（与 CLI 同一规则）
 
 #### Running（单一运行页，按 runKind 分流）
 
 - run 路径：实时显示每个 workload 的执行进度——当前 workload 名称、迭代迷你条、采样进度、已耗时与完成后按墙钟外推的 ETA；完成后自动跳转 Results 页面
-- 体检路径：实时显示 section 执行状态（start/done/fail/skip/partial）与已耗时；完成后自动跳转 CheckupResults 页面
+- 测评路径：实时显示 section 执行状态（start/done/fail/skip/partial）与已耗时；完成后自动跳转 CheckupResults 页面
 - `Esc` 触发取消确认弹窗（文案按 runKind 选择）
 
 #### Results
@@ -855,7 +855,7 @@ vmbench mcp serve --transport stdio
 
 #### `vmbench_run`
 
-运行基准测试（v0.8.0 起合并原 `vmbench_run`/`vmbench_suite` 两个工具）：不带 section 参数时只跑 hardware（返回 run 报告），`preset` / `only` / `skip` 选择网络 section 后返回体检报告：
+运行基准测试（v0.8.0 起合并原 `vmbench_run`/`vmbench_suite` 两个工具）：不带 section 参数时只跑 hardware（返回 run 报告），`preset` / `only` / `skip` 选择网络 section 后返回测评报告：
 
 | 参数 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
@@ -894,7 +894,7 @@ vmbench mcp serve --transport stdio
 
 参数校验失败只返回错误文本。测量已经启动后若 workload 或 checkup section 失败，tool result 仍保留完整 `structuredContent.report` 和文本摘要，同时设置 `isError=true`，调用方可以读取结构化失败细节而不是丢失报告。
 
-CLI、TUI、MCP 复用同一体检（checkup）normalization/validation 契约，避免相同输入在不同入口产生不同 sections、IP version、provider、timeout 或 catalog provenance。MCP capabilities 同步列出 `network_info` / `reachability` 和 catalog source/revision 字段。
+CLI、TUI、MCP 复用同一测评（checkup）normalization/validation 契约，避免相同输入在不同入口产生不同 sections、IP version、provider、timeout 或 catalog provenance。MCP capabilities 同步列出 `network_info` / `reachability` 和 catalog source/revision 字段。
 
 ---
 
@@ -1035,7 +1035,7 @@ report := vmbench.RunCore(context.Background(), vmbench.Options{
 })
 ```
 
-### 调用体检
+### 调用测评
 
 ```go
 import "github.com/cloudapp3/vmbench/checkup"
@@ -1258,7 +1258,7 @@ type Options struct {
 | `bench_done` | 全部 workload 完成 | 进度 100% |
 | `bench_log` | 警告/日志信息 | 消息文本 |
 
-### 体检 Section 事件
+### 测评 Section 事件
 
 | EventKind | 触发时机 |
 |-----------|---------|
@@ -1268,7 +1268,7 @@ type Options struct {
 | `section.skip` | section 未启用 |
 | `checkup.done` | 全部 section 完成 |
 
-体检路径默认把 section 生命周期通过 `OnEvent` 实时打印到 stderr，不污染 stdout；`--quiet` 不安装该 CLI 进度回调。TUI 继续订阅同一事件模型绘制进度页。
+测评路径默认把 section 生命周期通过 `OnEvent` 实时打印到 stderr，不污染 stdout；`--quiet` 不安装该 CLI 进度回调。TUI 继续订阅同一事件模型绘制进度页。
 
 ### Event 结构
 
@@ -1355,7 +1355,7 @@ curl -fsSL ... | bash -s -- --system
 
 ### 运行平台
 
-| 平台 | 架构 | CLI | TUI | MCP | 体检 |
+| 平台 | 架构 | CLI | TUI | MCP | 测评 |
 |------|------|:---:|:---:|:---:|:-----:|
 | Linux | amd64 | ✅ | ✅ | ✅ | ✅ |
 | Linux | arm64 | ✅ | ✅ | ✅ | ✅ |
@@ -1440,9 +1440,9 @@ vmbench/
 │   ├── html.go                     # HTML 可视化输出
 │   └── compare.go                  # 并排对比输出
 │
-├── checkup/                        # VPS 体检（综合测评）
+├── checkup/                        # VPS 测评（综合测评）
 │   ├── types.go                    # Section/Report 类型定义
-│   ├── options.go                  # 体检选项归一化
+│   ├── options.go                  # 测评选项归一化
 │   ├── config_validation.go        # CLI/TUI/MCP 共享校验 + catalog resolve
 │   ├── run.go                      # Section 编排执行
 │   ├── hardware.go                 # hardware section 实现
@@ -1455,7 +1455,7 @@ vmbench/
 │   ├── mail.go                     # mail section 实现
 │   └── media.go                    # media section 实现
 │
-├── checkupcompare/                 # 体检 raw metric compare
+├── checkupcompare/                 # 测评 raw metric compare
 │   └── compare.go                  # unit/protocol/provider/node/revision gate
 │
 ├── sysinfo/                        # 系统信息采集
@@ -1476,8 +1476,8 @@ vmbench/
 │   ├── result_detail.go            # 单 workload 详情页
 │   ├── compare_picker.go           # 保留的内部报告选择器
 │   ├── compare.go                  # 保留的内部页面
-│   ├── checkup_summary.go          # 体检摘要卡（启用项/预计时长）
-│   ├── checkup_results.go          # 体检结果页
+│   ├── checkup_summary.go          # 测评摘要卡（启用项/预计时长）
+│   ├── checkup_results.go          # 测评结果页
 │   ├── scroll.go                   # 中央裁剪滚动
 │   ├── help.go                     # 按键注册表 + 帮助页
 │   ├── mouse.go                    # 滚轮 + 菜单点击

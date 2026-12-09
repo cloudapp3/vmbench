@@ -1,6 +1,6 @@
 # vmbench
 
-**Check everything your VPS provider promised — in one command.**
+**Benchmark everything your VPS provider promised — in one command.**
 
 [![CI](https://github.com/cloudapp3/vmbench/actions/workflows/ci.yml/badge.svg)](https://github.com/cloudapp3/vmbench/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/cloudapp3/vmbench?color=7c3aed&label=release)](https://github.com/cloudapp3/vmbench/releases)
@@ -12,16 +12,16 @@
 
 ![vmbench CLI & Split-Pane TUI Demo](assets/demo-en.gif)
 
-`vmbench` is an all-in-one checkup tool built for people who buy, compare, and share real-world VPS benchmarks. Instead of chaining half a dozen shell scripts together, one static binary answers the six questions you actually care about on a fresh server:
+`vmbench` is an all-in-one VPS benchmark toolkit built for people who buy, compare, and share real-world server results. Instead of chaining half a dozen shell scripts together, one static binary answers the six questions you actually care about on a fresh machine:
 
 - **Did the hardware get oversold or throttled?** — Benchmarks single/multi-core CPU, OpenSSL crypto, memory bandwidth, and 4K/1M disk IOPS while checking CPU Steal, Virtio Balloon drivers, and KSM memory merging. When `sysbench` or `fio` isn't available, built-in pure-Go (`builtin-go`) workloads fill in automatically.
-- **Is that "premium China route" real?** — Traces return routes across China Telecom, Unicom, Mobile, CERNET, and CSTNET with automatic line detection (`CN2 GIA`, `9929`, `CMIN2`, `4837`, `163`, `CMI`), paired with a 31-province 3-carrier large-packet (`1360B`) latency matrix.
+- **Is that "premium China route" real?** — Traces return routes across China Telecom, Unicom, Mobile, CERNET, and CSTNET with automatic line detection (`CN2 GIA`, `9929`, `CMIN2`, `4837`, `163`, `CMI`), paired with a China 3-carrier large-packet (`1360B`) latency matrix.
 - **How fast is the network under real load?** — Tests peak throughput across Cloudflare, global regional interconnects, China per-carrier nodes, Ookla `speedtest.net`, `speedtest.cn`, or your own `iperf3` server.
 - **Is the IP native and clean?** — Verifies RIR registration vs. BGP/Geo location (**Native IP vs. Broadcast IP**), cross-checks Scamalytics fraud score, IPinfo, IP2Location, ASN vs. company usage consistency (Hosting vs. ISP), DNSBL blacklists, and port 25 outbound status.
 - **What does it unlock?** — Probes 200+ streaming and AI services (Netflix, Disney+, YouTube, TikTok, ChatGPT, Claude, Gemini, and more) with exact landing region codes.
 - **Is it safe to share, and will it clutter my box?** — Your machine's public IPv4/IPv6 addresses are redacted automatically across every output, and nothing is uploaded unless you pass `--share` or run `vmbench share`. Static helper binaries stay strictly inside your user cache (`apt`/`yum` stay untouched), and `vmbench uninstall` removes everything cleanly.
 
-![9 Checkup Dimensions & 3-Stage Zero-Interference Pipeline](assets/checkup-overview-en.png)
+![9 Benchmark Dimensions & 3-Stage Zero-Interference Pipeline](assets/checkup-overview-en.png)
 
 ## 10-Second Quickstart
 
@@ -35,25 +35,25 @@ curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh |
 
 > Installs to `/usr/local/bin/vmbench` as `root`, or `~/.local/bin` for non-root users (SHA-256 verified against `checksums.txt`). On Windows, grab the prebuilt `.zip` from [Releases](https://github.com/cloudapp3/vmbench/releases) and run `vmbench.exe`.
 
-### 2. Run Your First Checkup
+### 2. Run Your First Benchmark
 
 ```bash
-vmbench                 # Interactive Split-Pane TUI (press r to run; auto-runs CLI checkup when no TTY)
-vmbench run             # Full 9-section checkup (auto-saved to local history)
-vmbench run -q          # Fast 5-section checkup (Hardware + Native IP + Speed + IP Quality + Unlock)
-vmbench run --share     # Full checkup + live-verified forum Markdown & Retina PNG share card
+vmbench                 # Interactive Split-Pane TUI (press r to run; auto-runs CLI benchmark when no TTY)
+vmbench run             # Full 9-section benchmark (auto-saved to local history)
+vmbench run -q          # Fast 5-section benchmark (Hardware + Native IP + Speed + IP Quality + Unlock)
+vmbench run --share     # Full benchmark + live-verified forum Markdown & Retina PNG share card
 ```
 
-Every run opens with a concise **Verdict Card** so you get the full picture before scrolling into raw tables:
+Every run opens with a concise **Benchmark Summary** card so you get the full picture before scrolling into raw tables:
 
 ```text
-╭─ vmbench Checkup Summary ────────────────────────────────── v0.17.0 · 38.4s ─╮
-│ System Spec   KVM · 2C AMD EPYC 9654 · 4.0 GB DDR5 · Debian 13               │
+╭─ vmbench Benchmark Summary ──────────────────────────────── v0.17.0 · 38.4s ─╮
+│ Host Specs    KVM · 2C AMD EPYC 9654 · 4.0 GB DDR5 · Debian 13               │
 │ Benchmarks  ● 1C 3420 events/sec (Flagship) · MC 6790 · RAM 34.0 GiB/s       │
-│ Oversell    ● Clean · Low CPU steal (0.1%) · No Balloon · KSM disabled       │
+│ Host Health ● Clean · Low CPU steal (0.1%) · No Balloon · KSM disabled       │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ Net Origin  ● Native IP (HK) · Hosting ASN & Org match · Direct public IP    │
-│ CN Routes   ● CT:CN2GIA · CU:9929 · CM:CMIN2 · 31-Prov avg 27/30/26ms        │
+│ IP Profile  ● Native IP (HK) · Hosting ASN & Org match · Direct public IP    │
+│ CN Routes   ● CT:CN2GIA · CU:9929 · CM:CMIN2 · China Avg 27/30/26ms          │
 │ Performance ● Peak 2.48 Gbps↓ / 1.92 Gbps↑ · Scamalytics 0/100 · Port 25 OK  │
 │ Media & AI  ● 11/12 unlocked · ✓Netflix[HK] ✓YouTube[HK] ✓Disney+[HK] ✓ChatGPT│
 ╰──────────────────────────────────────────────────────────────────────────────╯
@@ -63,14 +63,14 @@ Every run opens with a concise **Verdict Card** so you get the full picture befo
 
 | Goal | Command |
 |---|---|
-| **Full checkup on a new VPS** (all 9 sections, auto-saved locally) | `vmbench run` |
-| **Quick checkup** (skips 31-province ping & traceroutes, keeps HW + Unlock) | `vmbench run -q` |
+| **Full benchmark on a new VPS** (all 9 sections, auto-saved locally) | `vmbench run` |
+| **Quick benchmark** (skips China large-packet ping & traceroutes, keeps HW + Unlock) | `vmbench run -q` |
 | **Run and generate a verified forum post + PNG card** | `vmbench run --share --tag "HK-EPYC"` |
-| **Share the checkup you just ran** (no file path required) | `vmbench share` |
+| **Share the benchmark you just ran** (no file path required) | `vmbench share` |
 | **1-second hardware, CPU flags & Balloon/KSM oversell snapshot** | `vmbench sysinfo` |
 | **Hardware benchmark only** (CPU + RAM + Disk IOPS) | `vmbench run --only hw` |
 | **Streaming / AI unlock + IP reputation only** | `vmbench run --only media,ip` |
-| **China return routes + 31-province ping matrix only** | `vmbench run --only route,ping` |
+| **China return routes + China large-packet latency only** | `vmbench run --only route,ping` |
 | **Include China 3-carrier speedtest nodes** | `vmbench run --speed-provider cloudflare,global,china_isp` |
 | **Test dual-stack (IPv4 + IPv6) or IPv6-only boxes** | `vmbench run --dual` or `vmbench run -6` |
 | **Target specific streaming unlock regions (or all 200+ services)** | `vmbench run --only media --media-set hk,tw,jp,kr` (or `all`) |
@@ -94,9 +94,9 @@ Run `vmbench` with no arguments in any interactive terminal (supports full mouse
 | Key | Action |
 |---|---|
 | `r` | **One-key launch** from the Dashboard using the active preset |
-| `p` | Cycle checkup presets (`full` 9-section / `quick` 5-section) |
+| `p` | Cycle benchmark presets (`full` 9-section / `quick` 5-section) |
 | `1` – `9` | Toggle sections on Dashboard/Config, or **jump directly to sections `1–9`** on the Results screen |
-| `Tab` / `Enter` | Switch focus between the Verdict overview and the section detail card |
+| `Tab` / `Enter` | Switch focus between the Summary overview and the section detail card |
 | `m` | Export forum-pasteable collapsible Markdown and copy via clipboard/OSC 52 |
 | `s` | Save the active report as local JSON + Dual-Theme HTML files |
 | `u` | Open confirmation prompt to upload and generate a share link + PNG card |
@@ -109,8 +109,8 @@ Run `vmbench` with no arguments in any interactive terminal (supports full mouse
 
 | Command | Description |
 |---|---|
-| `vmbench` | Launch interactive Split-Pane TUI (auto-runs full CLI checkup when invoked without a TTY) |
-| `vmbench run [flags]` | Run VPS checkup (all 9 sections by default with auto local history; add `-q` for quick mode) |
+| `vmbench` | Launch interactive Split-Pane TUI (auto-runs full CLI benchmark when invoked without a TTY) |
+| `vmbench run [flags]` | Run VPS benchmark (all 9 sections by default with auto local history; add `-q` for quick mode) |
 | `vmbench sysinfo [--json]` | Inspect CPU features, memory, disks, NIC driver, BBR, and Balloon/KSM oversell indicators |
 | `vmbench share [report.json]` | Upload the latest local report by default (or a specified JSON file) for forum Markdown & PNG card |
 | `vmbench history [id \| rm <id>]` | List saved local reports, reopen `<id>` directly, or delete via `rm <id>` |
@@ -120,7 +120,7 @@ Run `vmbench` with no arguments in any interactive terminal (supports full mouse
 
 | Flag | Default | Description |
 |---|---|---|
-| `-q`, `--quick` | `false` | Fast 5-section checkup: Hardware, Network Info, Speed, IP Quality, and Streaming/AI Unlock |
+| `-q`, `--quick` | `false` | Fast 5-section benchmark: Hardware, Network Info, Speed, IP Quality, and Streaming/AI Unlock |
 | `--only <sections>` | all 9 | Run selected sections only (short aliases: `hw,netinfo,route,ping,speed,ip,reach,mail,media`) |
 | `--skip <sections>` | — | Skip selected sections from the active preset |
 | `--share` | `false` | Start a live attestation session and upload the finished report for forum Markdown & PNG card |
@@ -167,7 +167,7 @@ curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh |
 |---|:---:|:---:|:---:|
 | CLI / Split-Pane TUI / HTML / JSON / Share | ✅ Full | ✅ Full | ✅ Full |
 | Hardware & Disk Benchmarks | ✅ `sysbench` / `fio` / `openssl` + `builtin-go` fallback | ✅ `openssl` + installed tools / `builtin-go` | ✅ `WinSAT` + `builtin-go` |
-| Routing / Latency / IP Quality / Unlock | ✅ Full | ✅ Full | ⚠️ Environment & privilege dependent |
+| Routing / China Large-Pkt Latency / IP Quality / Unlock | ✅ Full | ✅ Full | ⚠️ Environment & privilege dependent |
 
 > **Zero-Pollution Helper Binaries**: On Linux, missing `fio` or `sysbench` binaries are fetched into your user cache directory and verified against pinned SHA-256 digests. In air-gapped environments or with `--no-tools-fetch`, missing external tools fall back automatically to pure-Go `builtin-go` workloads so hardware sections never come back empty.
 

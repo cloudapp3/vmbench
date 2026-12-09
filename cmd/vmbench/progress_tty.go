@@ -227,9 +227,9 @@ func newCheckupProgressHandler(w io.Writer, enabled bool, sel checkup.SectionSel
 		}
 		line3 := st.Muted(prefix) + i18n.TruncateCells(activity, iw-i18n.StringWidth(prefix))
 
-		title := "vmbench Checkup"
+		title := "vmbench Live Benchmark"
 		if zh {
-			title = "vmbench 实时体检"
+			title = "vmbench 实时测评"
 		}
 		card := st.RoundedCard(title, elapsed, []string{i18n.TruncateStyled(line1, iw), line2, line3}, iw)
 		cardLines := strings.Split(card, "\n")

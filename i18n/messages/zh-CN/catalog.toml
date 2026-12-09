@@ -1,28 +1,28 @@
 # 规格显示名与描述 (checkup 预设、测速提供方、回程预设、IP 来源、硬件工具)。结构体字段保持英文,此处仅作显示层翻译。
 
 [checkup.preset.full.name]
-other = "完整体检"
+other = "完整测评"
 
 [checkup.preset.full.description]
-other = "全量 9 项体检: 硬件、原生IP、三网回程、31省延迟、测速、IP质量、连通性、邮局端口与流媒体解锁。"
+other = "全量 9 项测评: 硬件、原生IP、三网回程、ChinaPing延迟、测速、IP质量、连通性、邮局端口与流媒体解锁。"
 
 [checkup.preset.quick.name]
-other = "快速 VPS"
+other = "快速测评"
 
 [checkup.preset.quick.description]
-other = "快速全能体检: 硬件、网络身份、测速、IP 质量与流媒体解锁。"
+other = "快速全能测评: 硬件、网络信息、测速、IP 质量与流媒体解锁。"
 
 [checkup.preset.website.name]
 other = "网站托管"
 
 [checkup.preset.website.description]
-other = "网站/服务器场景: 硬件、网络身份、国内 ping/回程、测速、可达性、IP 质量与邮件端口。"
+other = "网站/服务器场景: 硬件、网络身份、国内 ping/回程、测速、连通性、IP 质量与邮件端口。"
 
 [checkup.preset.proxy.name]
 other = "代理/解锁"
 
 [checkup.preset.proxy.description]
-other = "代理场景: 网络身份、国内 ping/回程、测速、可达性、IP 质量与流媒体解锁。"
+other = "代理场景: 网络身份、国内 ping/回程、测速、连通性、IP 质量与流媒体解锁。"
 
 [checkup.preset.mail.name]
 other = "邮件服务器"
@@ -34,13 +34,13 @@ other = "邮件场景: 网络身份、IP 质量、邮件端口与回程诊断。
 other = "Cloudflare"
 
 [checkup.speed.cloudflare.description]
-other = "通过 speed.cloudflare.com 进行 HTTP 多线程下载与上传。"
+other = "speed.cloudflare.com HTTP 多线程下载与上传。"
 
 [checkup.speed.speedtest_net.name]
 other = "Speedtest.net"
 
 [checkup.speed.speedtest_net.description]
-other = "Ookla Speedtest CLI 的 JSON 结果。"
+other = "Ookla Speedtest CLI JSON 结果。"
 
 [checkup.speed.speedtest_net.requires]
 other = "speedtest CLI"
@@ -79,40 +79,40 @@ other = "Ookla speedtest CLI 固定到各运营商国内服务器 ID。"
 other = "speedtest CLI"
 
 [checkup.route.gz.name]
-other = "Guangzhou triple-carrier"
+other = "广州三网"
 
 [checkup.route.gz.description]
-other = "Guangzhou telecom / unicom / mobile presets"
+other = "广州电信 / 联通 / 移动预置点"
 
 [checkup.route.bj.name]
-other = "Beijing triple-carrier"
+other = "北京三网"
 
 [checkup.route.bj.description]
-other = "Beijing telecom / unicom / mobile presets"
+other = "北京电信 / 联通 / 移动预置点"
 
 [checkup.route.sh.name]
-other = "Shanghai triple-carrier"
+other = "上海三网"
 
 [checkup.route.sh.description]
-other = "Shanghai telecom / unicom / mobile presets"
+other = "上海电信 / 联通 / 移动预置点"
 
 [checkup.route.cd.name]
-other = "Chengdu routes"
+other = "成都线路"
 
 [checkup.route.cd.description]
-other = "Chengdu telecom / unicom / mobile / CERNET presets"
+other = "成都电信 / 联通 / 移动 / 教育网预置点"
 
 [checkup.route.cernet.name]
-other = "CERNET"
+other = "教育网"
 
 [checkup.route.cernet.description]
-other = "Verifiable CERNET presets"
+other = "CERNET 可验证预置点"
 
 [checkup.route.cstnet.name]
-other = "CSTNET"
+other = "科技网"
 
 [checkup.route.cstnet.description]
-other = "Verifiable CSTNET presets"
+other = "CSTNET 可验证预置点"
 
 [checkup.ipSource.builtin.name]
 other = "内置"
@@ -124,10 +124,10 @@ other = "ip-api.com 元数据、ipapi.is 归属交叉验证、DNSBL、邮件端�
 other = "securityCheck"
 
 [checkup.ipSource.securitycheck.description]
-other = "来自外部 securityCheck 二进制的 18 库 IP 质量视图。"
+other = "securityCheck IP 质量视图。"
 
 [checkup.ipSource.securitycheck.requires]
-other = "securityCheck 二进制 (github.com/oneclickvirt/securityCheck)"
+other = "securityCheck (github.com/oneclickvirt/securityCheck)"
 
 [catalog.tool.sysbench.name]
 other = "sysbench"
@@ -157,7 +157,7 @@ other = "磁盘顺序写入/读取吞吐。"
 other = "STREAM"
 
 [catalog.tool.stream.description]
-other = "来自 STREAM Copy/Scale/Add/Triad 的内存带宽。"
+other = "STREAM Copy/Scale/Add/Triad 的内存带宽。"
 
 [catalog.tool.mbw.name]
 other = "mbw"

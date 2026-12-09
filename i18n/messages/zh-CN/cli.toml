@@ -1,16 +1,16 @@
 # CLI 界面: 用法、参数、错误、提示、进度、表格与 sysinfo 标签。
 
 [cli.usage.tagline]
-other = "vmbench — 跨平台 VPS 硬件、三网线路、IP 质量与流媒体综合体检工具"
+other = "vmbench — 跨平台 VPS 硬件、三网线路、IP 质量与流媒体综合测评工具"
 
 [cli.usage.header]
 other = "用法:"
 
 [cli.usage.cmdNoArgs]
-other = "启动交互式 TUI (无终端时自动执行 CLI 全量体检)"
+other = "启动交互式 TUI (无终端时自动执行 CLI 全量测评)"
 
 [cli.usage.cmdBench]
-other = "一键运行全量 9 项体检 (加 -q 运行快速版)"
+other = "一键运行全量 9 项测评 (加 -q 运行快速版)"
 
 [cli.usage.cmdTui]
 other = "交互式 TUI 模式"
@@ -40,7 +40,7 @@ other = "按评分基线评估报告"
 other = "上传最近一次报告生成论坛晒单 Markdown 与高清 PNG 卡片"
 
 [cli.usage.cmdHistory]
-other = "查看或删除本地历史体检记录"
+other = "查看或删除本地历史测评记录"
 
 [cli.usage.cmdUpdate]
 other = "自升级到最新 GitHub 发布版本"
@@ -54,17 +54,17 @@ other = "卸载 vmbench 并清除其历史与数据"
 [cli.usage.examples]
 other = """示例:
   vmbench                            打开交互式 TUI 面板
-  vmbench run                        CLI 全量 9 项体检 (默认自动存入本地历史)
-  vmbench run -q                     快速体检 (硬件 + 原生IP + 测速 + IP质量 + 流媒体解锁)
-  vmbench run --share                跑完全量体检并直接生成论坛晒单 Markdown + PNG 卡片
+  vmbench run                        CLI 全量 9 项测评 (默认自动存入本地历史)
+  vmbench run -q                     快速测评 (硬件 + 原生IP + 测速 + IP质量 + 流媒体解锁)
+  vmbench run --share                跑完全量测评并直接生成论坛晒单 Markdown + PNG 卡片
   vmbench run --only hw              仅测硬件性能 (或 --only media,ip 仅测流媒体与风控)
-  vmbench share                      直接分享最近一次体检报告 (免填路径)"""
+  vmbench share                      直接分享最近一次测评报告 (免填路径)"""
 
 [cli.usage.detailHint]
-other = "运行 'vmbench run --help' 查看体检参数说明。"
+other = "运行 'vmbench run --help' 查看测评参数说明。"
 
 [cli.usage.benchDetail]
-other = "默认执行全量 9 项 VPS 综合体检 (硬件性能、网络与原生IP、三网回程、31省延迟、测速、IP质量、连通性、邮局端口、流媒体与AI解锁)；加 -q/--quick 执行快速全能体检 (~18s)。"
+other = "默认执行全量 9 项 VPS 综合测评 (硬件性能、网络与原生IP、三网回程、ChinaPing延迟、测速、IP质量、连通性、邮局端口、流媒体与AI解锁)；加 -q/--quick 执行快速全能测评 (~18s)。"
 
 [cli.usage.flags]
 other = "参数:"
@@ -97,7 +97,7 @@ other = "并排对比两份基准测试报告。"
 other = "使用确定性评分基线评估报告（不调用 LLM）。可用旗标：--json、--out、--baseline、--baseline-rev。"
 
 [cli.usage.shareDetail]
-other = "分享一份已保存的 run 或体检报告：先脱敏（默认掩蔽本机公网 IP 与主机名），再投影为 markdown 或 JSON，上传到 paste 服务。只有显式运行本命令才会上传。参数：--format text|json、--redact ips|none、--media summary|full、--provider dpaste,0x0,paste_rs,custom、--share-endpoint、--dry-run、--save-payload。"
+other = "分享一份已保存的 run 或测评报告：先脱敏（默认掩蔽本机公网 IP 与主机名），再投影为 markdown 或 JSON，上传到 paste 服务。只有显式运行本命令才会上传。参数：--format text|json、--redact ips|none、--media summary|full、--provider dpaste,0x0,paste_rs,custom、--share-endpoint、--dry-run、--save-payload。"
 
 [cli.usage.updateDetail]
 other = "检查 GitHub Releases 是否有新版本并原地替换当前二进制 (按发布 checksums.txt 做 SHA-256 校验)。"
@@ -328,7 +328,7 @@ other = "错误: --preset 与 --only 互斥;--only 会整体替换预设的 sect
 other = "错误: --json 与 --json-out 不能同时使用;输出路径只传一次"
 
 [cli.error.tuiNoTTY]
-other = "当前环境没有可用的交互终端;请运行 `vmbench --preset quick` 做 CLI 体检,或 `vmbench --json-out report.json` 跑硬件测试"
+other = "当前环境没有可用的交互终端;请运行 `vmbench --preset quick` 做 CLI 测评,或 `vmbench --json-out report.json` 跑硬件测试"
 
 [cli.notice.langSet]
 other = "界面语言已切换为 {{.Lang}} (已持久化)"
@@ -394,10 +394,10 @@ other = '错误: 未知脱敏模式 "{{.Value}}" (可用: ips, none)'
 other = '错误: "{{.Value}}" 中没有有效的测速提供方 (可用: {{.Available}})'
 
 [cli.error.unknownPreset]
-other = '错误: 未知体检预设 "{{.Value}}" (可用: {{.Available}})'
+other = '错误: 未知测评预设 "{{.Value}}" (可用: {{.Available}})'
 
 [cli.error.noSectionsEnabled]
-other = "错误: 至少需要保留一个启用的体检 section"
+other = "错误: 至少需要保留一个启用的测评 section"
 
 [cli.error.compareNeedsTwo]
 other = "错误: 至少需要 2 个 JSON 报告文件"
@@ -970,7 +970,7 @@ other = "否决"
 other = "警告"
 
 [cli.usage.cmdServeShare]
-other = "启动自托管在线体检卡片服务 (bench.bestcheapvps.org)"
+other = "启动自托管在线测评卡片服务 (bench.bestcheapvps.org)"
 
 [cli.usage.serveShareDetail]
 other = "启动轻量 HTTP 晒单服务：接收脱敏报告上传，在 /r/<id> 渲染在线卡片并联动 VPSHub 与 IP-VPSMarket，同时在 /sh 提供一键安装脚本。"
@@ -1021,13 +1021,13 @@ other = "错误: --share-endpoint 需要配合 --share 使用"
 other = "已加载最近一次历史报告: {{.ID}}"
 
 [cli.notice.hardwareOnlyShareHint]
-other = "提示: 当前仅运行纯硬件基准；如需包含三网回程与解锁的完整体检请加 --preset full。"
+other = "提示: 当前仅运行纯硬件基准；如需包含三网回程与解锁的完整测评请加 --preset full。"
 
 [cli.share.resultURL]
 other = "分享链接"
 
 [cli.flag.pingScope]
-other = "延迟探测范围: core (核心枢纽)、provinces (大陆31省三网大包矩阵) 或 all (全部)"
+other = "延迟探测范围: core (核心枢纽)、provinces (China三网大包矩阵) 或 all (全部)"
 
 [cli.error.badPingScope]
 other = "错误: 未知的 --ping-scope {{.Value}} (可选: core, provinces, all)"
