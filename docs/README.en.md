@@ -3,228 +3,181 @@
 **Check everything your VPS provider promised — in one command.**
 
 [![CI](https://github.com/cloudapp3/vmbench/actions/workflows/ci.yml/badge.svg)](https://github.com/cloudapp3/vmbench/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/cloudapp3/vmbench?color=7c3aed&label=release)](https://github.com/cloudapp3/vmbench/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/cloudapp3/vmbench.svg)](https://pkg.go.dev/github.com/cloudapp3/vmbench)
+[![VPSHub Benchmarks](https://img.shields.io/badge/VPSHub-Live_Benchmarks-10b981)](https://vpshub.bestcheapvps.org/benchmark)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
 
-> The root [README.md](../README.md) of this repository is in Simplified Chinese; this is the English edition.
+[简体中文](../README.md) · **English** · [Common Recipes](#common-recipes) · [Dual-Theme Reports & Sharing](#dual-theme-reports--forum-sharing) · [TUI Shortcuts](#interactive-split-pane-tui) · [Commands & Flags](#commands--common-flags) · [Technical Docs](capabilities.md)
 
-vmbench is a one-command checkup for people who buy, compare, and post about VPSes. It answers the questions you actually have about a new box:
+![vmbench CLI & Split-Pane TUI Demo](assets/demo-en.gif)
 
-- **Did I get the hardware I paid for?** — CPU, memory, and disk benchmarks with sysbench, fio, OpenSSL, or built-in Go workloads
-- **Is that "premium line" for real?** — China carrier / CERNET / CSTNET traceroutes with return-route line classification: 163 / 9929 / 4837 / CN2 / CMIN2 / CMI
-- **How fast is it, really?** — Cloudflare, Ookla, speedtest.cn, per-ISP China (三网) downloads, or iperf3 against your own endpoint
-- **What does it unlock?** — 200+ streaming & AI platforms (Netflix, Disney+, ChatGPT…), the globe set, everything, or by region
-- **Is the IP clean?** — reputation, DNSBL listings, and mail ports: can it send mail, or is it already burned
-- **How do I share a report?** — The client's default masks this machine's public IPv4 and IPv6 addresses. Uploads require a share command, the `--share` flag, or TUI confirmation.
-- **Will it mess up the box?** — no: static fio/sysbench binaries land in the user cache, system packages stay untouched, and `vmbench uninstall` removes everything
+`vmbench` is an all-in-one checkup tool built for people who buy, compare, and share real-world VPS benchmarks. Instead of chaining half a dozen shell scripts together, one static binary answers the six questions you actually care about on a fresh server:
 
-Use the interactive TUI, CLI, or MCP. Reports preserve raw measurements and structured failures. Console, JSON, HTML, and forum Markdown are available in English and Simplified Chinese on Linux, macOS, and Windows.
+- **Did the hardware get oversold or throttled?** — Benchmarks single/multi-core CPU, OpenSSL crypto, memory bandwidth, and 4K/1M disk IOPS while checking CPU Steal, Virtio Balloon drivers, and KSM memory merging. When `sysbench` or `fio` isn't available, built-in pure-Go (`builtin-go`) workloads fill in automatically.
+- **Is that "premium China route" real?** — Traces return routes across China Telecom, Unicom, Mobile, CERNET, and CSTNET with automatic line detection (`CN2 GIA`, `9929`, `CMIN2`, `4837`, `163`, `CMI`), paired with a 31-province 3-carrier large-packet (`1360B`) latency matrix.
+- **How fast is the network under real load?** — Tests peak throughput across Cloudflare, global regional interconnects, China per-carrier nodes, Ookla `speedtest.net`, `speedtest.cn`, or your own `iperf3` server.
+- **Is the IP native and clean?** — Verifies RIR registration vs. BGP/Geo location (**Native IP vs. Broadcast IP**), cross-checks Scamalytics fraud score, IPinfo, IP2Location, ASN vs. company usage consistency (Hosting vs. ISP), DNSBL blacklists, and port 25 outbound status.
+- **What does it unlock?** — Probes 200+ streaming and AI services (Netflix, Disney+, YouTube, TikTok, ChatGPT, Claude, Gemini, and more) with exact landing region codes.
+- **Is it safe to share, and will it clutter my box?** — Your machine's public IPv4/IPv6 addresses are redacted automatically across every output, and nothing is uploaded unless you pass `--share` or run `vmbench share`. Static helper binaries stay strictly inside your user cache (`apt`/`yum` stay untouched), and `vmbench uninstall` removes everything cleanly.
 
-Documentation: [中文快速说明](README.zh-CN.md) · [Full capability reference](capabilities.md) · [Tech stack](tech-stack.md) · [Changelog](CHANGELOG.md)
+![9 Checkup Dimensions & 3-Stage Zero-Interference Pipeline](assets/checkup-overview-en.png)
 
-[Quick start](#quick-start) · [Install](#install) · [Commands](#commands) · [Flags](#common-flags) · [VPS Checkup](#vps-checkup) · [TUI](#tui) · [Documentation](#documentation)
+## 10-Second Quickstart
 
-## Quick Start
+![vmbench 3-Step Quickstart Guide](assets/quickstart-guide-en.png)
+
+### 1. One-Line Install (Linux / macOS)
 
 ```bash
-# One-line install (Linux / macOS; latest GitHub Release, SHA-256 verified),
-# then put it on PATH for the current shell
-VMBENCH_BIN_DIR="$(
-  curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash -s -- --print-install-dir
-)" && export PATH="$VMBENCH_BIN_DIR:$PATH"
-
-vmbench                          # interactive TUI, or a full CLI checkup without a terminal
-vmbench run --only hardware --json-out report.json  # hardware only
-vmbench run                      # full checkup, all nine sections
-vmbench run -q                   # hardware, network identity, speed, IP quality, and streaming
-vmbench run --share              # share the report when the checkup finishes
-vmbench --markdown report.md     # forum-pasteable report — public IP already masked
-vmbench share report.json --dry-run  # preview the redacted paste, then drop --dry-run to upload
-vmbench update                   # self-update from GitHub Releases
+curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash
 ```
 
-## Install
+> Installs to `/usr/local/bin/vmbench` as `root`, or `~/.local/bin` for non-root users (SHA-256 verified against `checksums.txt`). On Windows, grab the prebuilt `.zip` from [Releases](https://github.com/cloudapp3/vmbench/releases) and run `vmbench.exe`.
 
-The one-liner above installs the **latest release** for your OS/arch and verifies its SHA-256 against `checksums.txt`. Without `--dir`, the install directory is picked automatically: an existing installation in `~/.local/bin`, `~/bin`, or `/usr/local/bin` is reused; a root install uses `/usr/local/bin`; an unprivileged user prefers `~/.local/bin` or `~/bin` when either is already on `PATH`. For an automatic home-directory install that is not yet on `PATH`, the installer adds an idempotent entry to the current shell's startup file (`.zshrc`, `.bashrc`, or `.profile`) and prints the exact reload command; other shells get a warning.
+### 2. Run Your First Checkup
 
 ```bash
-# System-wide install (uses sudo only for target checks and writes)
+vmbench                 # Interactive Split-Pane TUI (press r to run; auto-runs CLI checkup when no TTY)
+vmbench run             # Full 9-section checkup (auto-saved to local history)
+vmbench run -q          # Fast 5-section checkup (Hardware + Native IP + Speed + IP Quality + Unlock)
+vmbench run --share     # Full checkup + live-verified forum Markdown & Retina PNG share card
+```
+
+Every run opens with a concise **Verdict Card** so you get the full picture before scrolling into raw tables:
+
+```text
+╭─ vmbench Checkup Summary ────────────────────────────────── v0.17.0 · 38.4s ─╮
+│ System Spec   KVM · 2C AMD EPYC 9654 · 4.0 GB DDR5 · Debian 13               │
+│ Benchmarks  ● 1C 3420 events/sec (Flagship) · MC 6790 · RAM 34.0 GiB/s       │
+│ Oversell    ● Clean · Low CPU steal (0.1%) · No Balloon · KSM disabled       │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Net Origin  ● Native IP (HK) · Hosting ASN & Org match · Direct public IP    │
+│ CN Routes   ● CT:CN2GIA · CU:9929 · CM:CMIN2 · 31-Prov avg 27/30/26ms        │
+│ Performance ● Peak 2.48 Gbps↓ / 1.92 Gbps↑ · Scamalytics 0/100 · Port 25 OK  │
+│ Media & AI  ● 11/12 unlocked · ✓Netflix[HK] ✓YouTube[HK] ✓Disney+[HK] ✓ChatGPT│
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+## Common Recipes
+
+| Goal | Command |
+|---|---|
+| **Full checkup on a new VPS** (all 9 sections, auto-saved locally) | `vmbench run` |
+| **Quick checkup** (skips 31-province ping & traceroutes, keeps HW + Unlock) | `vmbench run -q` |
+| **Run and generate a verified forum post + PNG card** | `vmbench run --share --tag "HK-EPYC"` |
+| **Share the checkup you just ran** (no file path required) | `vmbench share` |
+| **1-second hardware, CPU flags & Balloon/KSM oversell snapshot** | `vmbench sysinfo` |
+| **Hardware benchmark only** (CPU + RAM + Disk IOPS) | `vmbench run --only hw` |
+| **Streaming / AI unlock + IP reputation only** | `vmbench run --only media,ip` |
+| **China return routes + 31-province ping matrix only** | `vmbench run --only route,ping` |
+| **Include China 3-carrier speedtest nodes** | `vmbench run --speed-provider cloudflare,global,china_isp` |
+| **Test dual-stack (IPv4 + IPv6) or IPv6-only boxes** | `vmbench run --dual` or `vmbench run -6` |
+| **Target specific streaming unlock regions (or all 200+ services)** | `vmbench run --only media --media-set hk,tw,jp,kr` (or `all`) |
+| **Save standalone Dual-Theme HTML + forum Markdown locally** | `vmbench run --html report.html --md report.md` |
+
+## Dual-Theme Reports & Forum Sharing
+
+![Dual-Theme HTML & Web Share Report Preview](assets/html-report-preview.png)
+
+- **Automatic IP Redaction by Default**: Public IPv4/IPv6 addresses and matching BGP/DNSBL prefixes are masked across console output, local history, HTML, Markdown, TUI, and shared links. Pass `--redact none` only when you explicitly want unmasked local addresses.
+- **1-Click Verified Forum Cards**: Running `vmbench run --share` or `vmbench share` uploads the redacted report to [VPSHub Benchmarks](https://vpshub.bestcheapvps.org/benchmark) and prints:
+  - **Bilingual Dual-Theme Web Report** (instant Dracula Dark / Clean Light switch + print-ready view)
+  - **Retina PNG Share Card URL**
+  - **Ready-to-paste Markdown & BBCode snippets** for LowEndTalk, NodeSeek, and HostLoc (automatically copied to your local clipboard over SSH via OSC 52)
+- **Offline Preview & Fallback Chain**: Run `vmbench share --dry-run` to inspect the exact redacted payload offline without touching the network. If the primary hub is unreachable, `vmbench` falls back automatically through `dpaste`, `0x0`, and `paste.rs`.
+
+## Interactive Split-Pane TUI
+
+Run `vmbench` with no arguments in any interactive terminal (supports full mouse navigation, `80×24` compact viewports, and wide 2-column layouts):
+
+| Key | Action |
+|---|---|
+| `r` | **One-key launch** from the Dashboard using the active preset |
+| `p` | Cycle checkup presets (`full` 9-section / `quick` 5-section) |
+| `1` – `9` | Toggle sections on Dashboard/Config, or **jump directly to sections `1–9`** on the Results screen |
+| `Tab` / `Enter` | Switch focus between the Verdict overview and the section detail card |
+| `m` | Export forum-pasteable collapsible Markdown and copy via clipboard/OSC 52 |
+| `s` | Save the active report as local JSON + Dual-Theme HTML files |
+| `u` | Open confirmation prompt to upload and generate a share link + PNG card |
+| `t` / `l` | Cycle across 8 color themes (`t`) or switch English / 中文 (`l`, persisted locally) |
+| `?` / `q` | Toggle shortcut help (`?`) or go back / quit safely (prompts before cancelling an active run) |
+
+## Commands & Common Flags
+
+### 6 Core Commands
+
+| Command | Description |
+|---|---|
+| `vmbench` | Launch interactive Split-Pane TUI (auto-runs full CLI checkup when invoked without a TTY) |
+| `vmbench run [flags]` | Run VPS checkup (all 9 sections by default with auto local history; add `-q` for quick mode) |
+| `vmbench sysinfo [--json]` | Inspect CPU features, memory, disks, NIC driver, BBR, and Balloon/KSM oversell indicators |
+| `vmbench share [report.json]` | Upload the latest local report by default (or a specified JSON file) for forum Markdown & PNG card |
+| `vmbench history [id \| rm <id>]` | List saved local reports, reopen `<id>` directly, or delete via `rm <id>` |
+| `vmbench update` / `uninstall` | `update` self-upgrades in place (`--check` to check only); `uninstall` removes binary, cache, and history (`version` prints version) |
+
+### Common Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `-q`, `--quick` | `false` | Fast 5-section checkup: Hardware, Network Info, Speed, IP Quality, and Streaming/AI Unlock |
+| `--only <sections>` | all 9 | Run selected sections only (short aliases: `hw,netinfo,route,ping,speed,ip,reach,mail,media`) |
+| `--skip <sections>` | — | Skip selected sections from the active preset |
+| `--share` | `false` | Start a live attestation session and upload the finished report for forum Markdown & PNG card |
+| `--tag <name>` | — | Attach a label to local history and shared reports (e.g. `"DMIT-HK-Pro"`) |
+| `-4` / `-6` / `--dual` | `-4` | Select IPv4-only, IPv6-only, or dual-stack network probing |
+| `--speed-provider <list>` | `cloudflare,global` | Speedtest sources: `cloudflare`, `global`, `china_isp`, `speedtest_net`, `speedtest_cn`, `iperf3` |
+| `--route-presets <list>` | default CN set | Return-route targets: `gz`, `bj`, `sh`, `cd`, `cernet`, `cstnet` |
+| `--media-set <set>` | `globe` | Unlock set: `globe` (core global + AI), `all` (200+ services), or regions `hk,tw,jp,kr,na,eu,ai` |
+| `--md <file>` | — | Export collapsible forum-pasteable Markdown report |
+| `--html <file>` | — | Export standalone Dual-Theme (Dracula Dark / Clean Light) HTML report |
+| `--json-out <file>` | — | Export structured raw JSON report |
+| `--redact <ips\|none>` | `ips` | Mask this machine's public IPv4/IPv6 by default (`none` keeps real addresses) |
+| `--quiet` / `--lang` | `false` / `auto` | `--quiet` hides live progress panels; `--lang en\|zh-CN` overrides UI and report language |
+
+> Looking for Geekbench 5/6 pinning (`--hardware-tool geekbench`), custom `--iperf-host`, versioned node catalogs (`--node-catalog`), MCP stdio server integration, or CI exit codes? See **[capabilities.md](capabilities.md)**.
+
+## Install, Update, Uninstall & Platform Support
+
+### Additional Install & Self-Update Options
+
+```bash
+# System-wide install to /usr/local/bin (invokes sudo only for target writes)
 curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash -s -- --system
 
-# Go toolchain
+# Build and install via Go 1.26+ toolchain
 go install github.com/cloudapp3/vmbench/cmd/vmbench@latest
+
+# In-place SHA-256-verified self-update from GitHub Releases
+vmbench update
+vmbench update --check           # check latest release without replacing binary
 ```
 
-Other installer flags: `--version vX.Y.Z` pins a release, `--no-modify-path` keeps shell startup files untouched, `--print-install-dir` prints the selected directory for scripts, and `--skip-verify` skips checksum verification. `--dir PATH` (mirrored by `VMBENCH_INSTALL_DIR`) selects a custom directory; explicit directories never modify shell startup files, so make sure the directory is on `PATH`. `GITHUB_TOKEN`/`GH_TOKEN` helps with API rate limits or private releases.
-
-### Uninstall
+### Clean Uninstall
 
 ```bash
+vmbench uninstall                # prints removal plan (history, cached tools, config, binary) and cleans up (--yes skips prompt)
+# Or run via install.sh to also strip any installer-added shell PATH line:
 curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash -s -- --uninstall
 ```
 
-Removes the binary, the platform data directory (`~/.local/share/vmbench` on Linux, `~/Library/Application Support/vmbench` on macOS) including all locally stored benchmark history, the TUI preferences directory (`~/.config/vmbench` on Linux; on macOS it lives inside the data directory), any manually created `vmbench` systemd/launchd unit, and the installer-owned `# vmbench user install` PATH entries from `.zshrc`/`.bashrc`/`.profile`. Hand-written PATH lines and reports under a custom `VMBENCH_HISTORY_DIR` are preserved. Use `sudo bash -s -- --uninstall` for a root-owned system installation.
+### Platform Matrix
 
-The installed binary can also uninstall itself: `vmbench uninstall` prints the removal plan (history record count, fetched tools, TUI preferences, data directory, the binary itself), asks for confirmation on a terminal, and removes owned directories before the binary. It keeps the binary whenever a removal fails, so an interrupted uninstall can simply be rerun. Shell startup files and services are left to `install.sh --uninstall`, which delegates to this command when available and stops a manually created service and cleans its PATH entries afterwards. Flags: `--dry-run` previews the plan, `--yes` skips the prompt, `--json` emits a structured plan/result for scripts.
+| Capability | Linux (`amd64` / `arm64` / more) | macOS (`Apple Silicon` / `Intel`) | Windows (`amd64` / `arm64`) |
+|---|:---:|:---:|:---:|
+| CLI / Split-Pane TUI / HTML / JSON / Share | ✅ Full | ✅ Full | ✅ Full |
+| Hardware & Disk Benchmarks | ✅ `sysbench` / `fio` / `openssl` + `builtin-go` fallback | ✅ `openssl` + installed tools / `builtin-go` | ✅ `WinSAT` + `builtin-go` |
+| Routing / Latency / IP Quality / Unlock | ✅ Full | ✅ Full | ⚠️ Environment & privilege dependent |
 
-Windows: download `vmbench-<version>-windows-<arch>.zip` from [Releases](https://github.com/cloudapp3/vmbench/releases) (WinSAT provides the default hardware probes).
+> **Zero-Pollution Helper Binaries**: On Linux, missing `fio` or `sysbench` binaries are fetched into your user cache directory and verified against pinned SHA-256 digests. In air-gapped environments or with `--no-tools-fetch`, missing external tools fall back automatically to pure-Go `builtin-go` workloads so hardware sections never come back empty.
 
-### Self-update
+## Documentation & Community
 
-```bash
-vmbench update                   # check and replace this binary in place
-vmbench update --check           # report the latest release without installing
-vmbench update --version v0.6.0  # pin / downgrade to a specific release
-vmbench update --check --json    # machine-readable status for scripts
-```
-
-Downloads are SHA-256 verified against the release `checksums.txt`, then atomically renamed over the running executable. `GITHUB_TOKEN`/`GH_TOKEN` is honored for API rate limits; `deb`/`rpm` installs should prefer the package manager.
-
-## Commands
-
-| Command | Description |
-|---------|-------------|
-| `vmbench` | Interactive TUI, or a full checkup without a terminal |
-| `vmbench run [flags]` | Full checkup with automatic local history. Add `-q` for a quick checkup |
-| `vmbench mcp serve [--transport stdio]` | Expose vmbench tools to LLM clients via MCP stdio |
-| `vmbench sysinfo [--json]` | Show system information |
-| `vmbench share [report.json]` | Share the latest saved report or a specified report |
-| `vmbench history [id \| rm <id>]` | List, view, or delete saved reports |
-| `vmbench update [--check] [--version TAG]` | Self-update from GitHub Releases (SHA-256 verified) |
-| `vmbench uninstall [--yes]` | Uninstall vmbench and remove local cache and history |
-| `vmbench version` | Show version |
-
-## Common Flags
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--iterations` | 3 hardware only, 1 checkup | Iterations per hardware workload (1-9) |
-| `--filter` | all | Regex to select workloads |
-| `--hardware-tool` | platform default | sysbench, openssl, fio, dd, stream, mbw, geekbench, winsat, or all |
-| `--preset` | `full` | Choose `full` or `quick` (also available as `-q`) |
-| `--only` / `--skip` | — | Select or skip sections |
-| `--ip-version` | v4 | `v4`, `v6`, or `dual` |
-| `--speed-provider` | cloudflare | cloudflare, speedtest_net, speedtest_cn, china_isp, speedtest_isp, iperf3 |
-| `--ip-quality-source` | builtin | builtin; opt-in `securitycheck` (external 18-database binary) |
-| `--redact` | ips | Mask this machine's public IPv4/IPv6 in reports (`none` to keep real addresses) |
-| `--media-set` | `globe` | `globe` covers the 41 international platforms (AI services included); `all` runs every platform, or combine region IDs |
-| `--node-catalog` | embedded | `embedded`, `auto` (fetch each run, silent cache/embedded fallback), or a JSON path |
-| `--node-revision` | — | Pin an exact catalog revision; fails before probes start on mismatch |
-| `--iperf-host` | — | iperf3 server for the iperf3 speed provider |
-| `--json-out` / `--html` / `--markdown` | — | Write JSON / HTML / forum-pasteable markdown report to file (the legacy spelling `--json PATH` still works and prints a deprecation notice) |
-| `--quiet` | false | Suppress progress output |
-| `--auto-swap` | false | (Linux) low-memory geekbench runs: create a temporary swapfile without asking, remove it afterwards |
-| `--tag` | — | Label the saved and shared report |
-| `--no-history` | false | Turn off automatic local history |
-| `--lang` | auto | `en` or `zh-CN` (also `VMBENCH_LANG`) |
-
-The default is a full checkup. Use `--only hardware` for a hardware benchmark. Without an explicit preset or section selection, hardware-specific flags such as `--filter` and `--hardware-tool` also select hardware mode. See `vmbench --help` for common flags.
-
-Exit codes: `0` all succeeded · `1` no usable report produced · `2` usage / flag error · `3` report written but some workloads failed · `130` interrupted by Ctrl+C / SIGTERM (any report already written is kept).
-
-Reports are redacted by default: this machine's public IPv4/IPv6 addresses are consistently replaced with documentation-range placeholders (`203.0.113.x`, `2001:db8::x`) across every surface — console, JSON, HTML, markdown, history, TUI, and MCP — including BGP/CIDR prefixes and reverse DNSBL labels that embed the address. Internal IPs, hostnames, route hops, and remote node IPs are kept. `--redact none` opts out (the CLI prints a sharing warning); TUI and MCP always redact.
-
-`--markdown report.md` exports a share-ready paste: one heading per section with textgrid-aligned tables inside fenced code blocks (CJK-safe in any renderer), the media section folded to per-region counts plus exception items, and a provenance line (version, UTC time, catalog revision). It derives from the same redacted report as JSON/HTML and embeds no scores.
-
-## Sharing
-
-`vmbench share <report.json|->` uploads a paste-ready report and returns a link.
-
-```bash
-vmbench share report.json --dry-run           # print the payload + redaction inventory, zero network
-vmbench share report.json                     # try bench_hub, dpaste, 0x0, then paste_rs
-vmbench share --last                          # share the latest local history report
-vmbench run --share --tag "My VPS"             # start a live share session before testing
-vmbench share report.json --provider 0x0      # explicit provider or fallback chain
-vmbench share report.json --format json       # upload the redacted report JSON instead of markdown
-vmbench share report.json --save-payload out.md    # keep a copy of exactly what was uploaded
-```
-
-VPSHub receives redacted JSON by default and can return bilingual report links, a PNG card, and verification status. Text providers receive Markdown. The CLI prints NodeSeek Markdown and HostLoc BBCode. Use `--dry-run` to preview the payload offline.
-
-The default chain tries `bench_hub,dpaste,0x0,paste_rs`. Network errors and HTTP 5xx, 403, or 429 responses trigger fallback, as does a 404 from the hub. Set `VMBENCH_SHARE_URL` or `VMBENCH_HUB_URL` to override the hub upload URL. The `custom` provider requires an HTTPS `--share-endpoint`. The upload limit is 512 KiB.
-
-## VPS Checkup
-
-The checkup keeps the YABS-style one-command experience with ECS-style modular sections:
-
-| Section | Purpose |
-|---------|---------|
-| `hardware` | CPU / memory / disk benchmark report |
-| `network_info` | Virtualization, public IPs, ASN/provider, NAT evidence, BGP/RDAP ownership view |
-| `route` | China carrier / CERNET / CSTNET route diagnostics with return-route line classification (163 / 9929 / 4837 / CN2 / CMIN2 / CMI) |
-| `ping` | China carrier TCP latency / jitter / loss with connection state |
-| `speed` | Cloudflare / speedtest download + upload; optional China carrier (三网) providers |
-| `ip_quality` | IP reputation: ip-api.com, ipapi.is, DNSBL, mail ports; opt-in securityCheck |
-| `reachability` | Website HTTPS and Telegram DC TCP reachability |
-| `mail` | Sequential mail-port reachability (open / refused / timeout / error) |
-| `media` | Streaming / AI platform unlock probes (200+ services via UnlockTests) |
-
-The advertised presets are `full` (all nine sections) and `quick` (hardware, network identity, speed, IP quality, and streaming). Existing scripts can still select `website`, `proxy`, or `mail` explicitly.
-
-```bash
-vmbench run --dual
-vmbench --only ping,mail
-vmbench --route-presets gz,bj,sh,cd,cernet,cstnet
-vmbench --speed-provider china_isp
-vmbench --media-set jp,kr
-vmbench --only hardware --hardware-tool geekbench
-vmbench --node-catalog auto --save-history --history-tag weekly
-```
-
-The checkup succeeds only when every enabled section ends `status=ok`; enabled empty / skipped / partial / error states all fail the run. Reports keep the resolved node catalog source/revision and selected node IDs.
-
-## TUI
-
-Launch with `vmbench` (no arguments):
-
-- **Dashboard** with benchmark / history / sysinfo entry points; mouse clicks and wheel scrolling everywhere. The System card shows the machine's public IPv4/IPv6 with ASN org (probed async at startup, silent when offline; System Info expands to country and ISP)
-- **Config** defaults to the full checkup with one iteration. Press `1-9` to toggle sections, `p` to cycle presets, or `c` to toggle per-carrier China speed tests.
-- **Running**: one progress page for both kinds — workload grid for hardware runs, section grid for checkup runs; `q` / `Esc` / `Ctrl+C` all open the cancel modal first, and the completed parts are saved to history automatically after a confirmed cancel
-- **Results**: cards / grouped / flat views; `d` opens per-workload detail with metrics, samples, errors, and raw tool output; finished runs are saved to history automatically, `s` writes an extra file
-- **History**: browse saved reports (time, kind, tag, ID); `Enter` reopens a run in Results or a checkup in the checkup page, `r` reloads, `d` deletes (with confirmation), `Esc` returns
-- **Themes / language**: press `t` anywhere to cycle themes and `l` to cycle the language (auto → English → 中文); the choices are saved locally
-
-Keys: `?` help · `↑↓` navigate · `Enter` select · `Tab` switch view · `d` detail · `s` save · `Esc` back · `q` or `Ctrl+C` quit (confirm-first on the running page). Every page scrolls with `PgUp/PgDn`, `Home/End`, and the mouse wheel; fits an 80x24 terminal.
-
-## Languages
-
-CLI, TUI, and console/HTML report labels are localized in English and Simplified Chinese — by default they follow the system locale (`LC_ALL`/`LANG`). Override with `--lang` or `VMBENCH_LANG`, or press `l` (or click the language line) on the TUI dashboard to cycle auto (system) → English → 中文; an explicit choice is saved to the TUI config. JSON field names, status enums, section IDs, and workload names stay English in every locale.
-
-## Platform Support
-
-| Capability | Linux | macOS | Windows |
-|------------|:-----:|:-----:|:-------:|
-| CLI / TUI / JSON / HTML | ✅ | ✅ | ✅ |
-| Default hardware tools | ✅ sysbench / fio / openssl | ⚠️ openssl (others via package manager) | ⚠️ WinSAT |
-| Checkup network diagnostics | ✅ | ✅ | ⚠️ partial / environment-dependent |
-| MCP stdio server | ✅ | ✅ | ✅ |
-
-On Linux, missing `fio` or `sysbench` binaries are downloaded to the user cache and checked against the pinned SHA-256 hashes. If a default tool is unavailable, the corresponding dimension can use a workload labeled `builtin-go`. Disable downloads with `--no-tools-fetch` or `VMBENCH_NO_TOOLS_FETCH=1`. Set `VMBENCH_TOOLS_URL` to use a mirror.
-
-Network sections depend on local routing, DNS, firewall, IPv6, and sandbox permissions; failures are recorded as structured errors instead of being hidden.
-
-## Documentation
-
-| Topic | Where |
-|-------|-------|
-| 简体中文主 README | [README.md](../README.md) |
-| Full capability reference (中文): CLI flags, checkup, node catalog, MCP, report formats, Go API | [capabilities.md](capabilities.md) |
-| 中文快速说明 | [README.zh-CN.md](README.zh-CN.md) |
-| MCP tools, client config, safety defaults | [MCP 大模型接入](capabilities.md#9-mcp-大模型接入) |
-| Node catalog trust model and commands | [版本化 Node Catalog](capabilities.md#版本化-node-catalog) |
-| Hardware tool matrix and discovery | [硬件测评能力](capabilities.md#4-硬件测评能力) |
-| Tech architecture / current state | [tech-stack.md](tech-stack.md) · [current-state.md](current-state.md) |
-| Contributing / building from source | [CONTRIBUTING.md](../CONTRIBUTING.md) |
-| Changelog | [CHANGELOG.md](CHANGELOG.md) |
-| External docs site source | [cloudapp3/vmdocs](https://github.com/cloudapp3/vmdocs/tree/main/sites/vmbench/docs) |
-
-## Community & Support
-
-- 🐛 Found a bug or want a feature? [Open an issue](https://github.com/cloudapp3/vmbench/issues/new)
-- 🤝 Want to contribute? Start with [CONTRIBUTING.md](../CONTRIBUTING.md)
-- 💬 Community chat: [VMPulse Telegram](https://t.me/VMPulse)
+- 📖 **Guides & Architecture**: [简体中文主文档](../README.md) · [中文文档索引](README.zh-CN.md) · [Full Capability Reference](capabilities.md) · [Tech Stack](tech-stack.md) · [Changelog](CHANGELOG.md)
+- 🌐 **Live Community Reports**: [VPSHub Benchmarks](https://vpshub.bestcheapvps.org/benchmark)
+- 🐛 **Issues & Contributions**: [Open an Issue](https://github.com/cloudapp3/vmbench/issues/new) · [Contributing Guide](../CONTRIBUTING.md)
+- 💬 **Community Chat**: [VMPulse Telegram](https://t.me/VMPulse)
 
 ## License
 
-[MIT](../LICENSE)
+Released under the [MIT License](../LICENSE).

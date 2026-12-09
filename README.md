@@ -3,237 +3,181 @@
 **新 VPS 到手，一条命令验明正身。**
 
 [![CI](https://github.com/cloudapp3/vmbench/actions/workflows/ci.yml/badge.svg)](https://github.com/cloudapp3/vmbench/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/cloudapp3/vmbench?color=7c3aed&label=release)](https://github.com/cloudapp3/vmbench/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/cloudapp3/vmbench.svg)](https://pkg.go.dev/github.com/cloudapp3/vmbench)
+[![VPSHub 实测广场](https://img.shields.io/badge/VPSHub-实测广场-10b981)](https://vpshub.bestcheapvps.org/benchmark)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-vmbench 是给买 VPS、比 VPS、晒 VPS 的人准备的一键体检工具，回答你对一台新机器真正关心的问题：
+**简体中文** · [English](docs/README.en.md) · [常见场景速查](#常见场景速查) · [晒单与双主题报告](#双主题报告与论坛晒单) · [TUI 快捷键](#交互式分屏-tui) · [命令与参数](#命令与常用参数) · [进阶文档](docs/capabilities.md)
 
-- **硬件缩水了吗？** — 用 sysbench / fio / OpenSSL 测 CPU、内存和磁盘。缺少默认 sysbench 或 fio 时，可用纯 Go 项目补足对应维度
-- **「优质线路」是真的吗？** — 三网 / CERNET / CSTNET 回程 traceroute，自动判定线路类型：163 / 9929 / 4837 / CN2 / CMIN2 / CMI
-- **速度到底有多快？** — Cloudflare、Ookla、speedtest.cn、三网分运营商下载，或用 iperf3 打自己的服务器
-- **能解锁什么？** — 200+ 流媒体与 AI 平台（Netflix、Disney+、ChatGPT…），默认 globe 集、全量或按地区
-- **IP 干不干净？** — 信誉、DNSBL、邮件端口：能不能发信，是不是已经被烧过
-- **怎么分享报告？** — 默认掩盖本机公网 IPv4/IPv6，只有显式使用分享命令、`--share` 或在 TUI 确认后才会上传
-- **会把机器搞乱吗？** — 不会：静态 fio/sysbench 装进用户缓存，不碰系统软件包，`vmbench uninstall` 一键全清
+![vmbench 终端与分屏 TUI 实测演示](docs/assets/demo-zh.gif)
 
-TUI、CLI、MCP 三个入口共用同一套规范化配置。报告保留原始测量和结构化失败信息。输出支持终端、JSON、HTML 和论坛 Markdown，界面与报告提供简体中文和英文，可在 Linux、macOS、Windows 上运行。
+`vmbench` 是给买 VPS、测线路、在论坛发帖晒单的玩家准备的一键综合体检工具。把过去要装好几个脚本才能看全的指标收进一个零依赖单文件里，直接回答新机到手最关心的 6 个问题：
 
-English README: [docs/README.en.md](docs/README.en.md) · 文档：[能力全览](docs/capabilities.md) · [产品说明](docs/product.md) · [技术栈](docs/tech-stack.md) · [变更记录](docs/CHANGELOG.md)
+- **硬件缩水或超售了吗？** — 实测 CPU 单多核、OpenSSL 加解密、内存读写带宽与磁盘 4K/1M IOPS，同步排查 CPU Steal 抢占、Virtio Balloon 气球内存与 KSM 内存合并。缺少 `sysbench` 或 `fio` 时自动切换内置纯 Go（`builtin-go`）测项补齐维度。
+- **商家宣传的「精品线路」是真的吗？** — 追踪电信、联通、移动及教育网/科技网真实回程路由，自动识别 `CN2 GIA`、`9929`、`CMIN2`、`4837`、`163`、`CMI`，搭配大陆 31 省三网大包（1360B）延迟矩阵，晚高峰绕路与丢包一目了然。
+- **带宽到底能跑多快？** — 支持 Cloudflare、全球多区域互联节点、国内三网、Ookla `speedtest.net`、`speedtest.cn`，或用 `iperf3` 直打你自己的测速端。
+- **IP 干不干净、是不是原生 IP？** — 核对 RIR 注册地与 BGP/Geo 归属判定**原生 IP / 广播 IP**，交叉比对 Scamalytics 欺诈分、IPinfo、IP2Location、ASN 与运营主体属性一致性（机房托管 vs 家宽运营商）、DNSBL 黑名单及 25 邮局端口封禁情况。
+- **能解锁哪些流媒体和 AI？** — 内置 200+ 流媒体与 AI 平台探测（Netflix、Disney+、YouTube、TikTok、ChatGPT、Claude、Gemini 等），直出可用状态与精确落地地区代码。
+- **发帖晒单安全吗、会把机器搞乱吗？** — 所有输出默认自动掩码本机公网 IPv4/IPv6；不加 `--share` 绝不联网上传。外部静态工具仅放入当前用户缓存目录，不改系统 `apt`/`yum` 软件包，`vmbench uninstall` 一键全清。
 
-[快速开始](#快速开始) · [安装](#安装) · [命令](#命令) · [常用参数](#常用参数) · [VPS 体检](#vps-体检) · [TUI](#tui) · [文档](#文档)
+![9 大体检维度与三阶段无干扰流水线](docs/assets/checkup-overview-zh.png)
 
-## 快速开始
+## 10 秒快速上手
+
+![vmbench 三步上手指南](docs/assets/quickstart-guide-zh.png)
+
+### 1. 一行安装（Linux / macOS）
 
 ```bash
-# 一键安装（Linux / macOS，从 GitHub Releases 下载并校验 SHA-256），
-# 并把安装目录加入当前 shell 的 PATH
-VMBENCH_BIN_DIR="$(
-  curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash -s -- --print-install-dir
-)" && export PATH="$VMBENCH_BIN_DIR:$PATH"
-
-vmbench                          # 交互式 TUI 面板（无 TTY 时自动执行 CLI 全量体检）
-vmbench run                      # CLI 全量 9 项体检（硬件 + 网络 + 回程 + 延迟 + 测速 + IP质量 + 流媒体解锁）
-vmbench run -q                   # 快速体检（硬件 + 网络身份 + 测速 + IP质量 + 流媒体解锁）
-vmbench run --share              # 跑完全量体检并直接生成论坛晒单 Markdown 与高清 PNG 卡片
-vmbench run --only hw            # 仅跑硬件性能测试（或 --only media,ip 仅测流媒体与风控）
-vmbench sysinfo                  # 1 秒查看硬件参数与 Balloon/KSM 虚拟化超售底细
-vmbench share                    # 直接上传最近一次体检报告生成晒单链接（加 --dry-run 本地预览）
-vmbench history                  # 查看或删除本地历史体检记录
-vmbench update                   # 从 GitHub Releases 自更新
+curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash
 ```
 
-完整体检先测硬件，再并行跑延迟、回程和 IP 质量等诊断，最后跑带宽，避免带宽测试抬高延迟。
+> root 用户自动安装到 `/usr/local/bin/vmbench`；普通用户安装到 `~/.local/bin`（若首次写入 PATH，按终端末尾提示执行一次 `source` 即可）。Windows 用户直接从 [Releases](https://github.com/cloudapp3/vmbench/releases) 下载对应架构的 `.zip` 解压即用。
 
-## 安装
-
-上面的一键脚本安装**最新 release** 并按 `checksums.txt` 校验 SHA-256。不带 `--dir` 时自动选择安装目录：已安装在 `~/.local/bin`、`~/bin` 或 `/usr/local/bin` 的直接复用；root 安装用 `/usr/local/bin`；普通用户优先选已在 `PATH` 上的 `~/.local/bin` 或 `~/bin`。自动装进主目录且目录还不在 `PATH` 时，安装脚本会往当前 shell 的启动文件（`.zshrc`、`.bashrc` 或 `.profile`）追加一条幂等条目并打印精确的 reload 命令；其他 shell 只给警告。
+### 2. 开跑体检
 
 ```bash
-# 系统级安装（只在目标检查和写入时使用 sudo）
+vmbench                 # 打开交互式分屏 TUI 面板（按 r 直接开跑；无交互终端时自动跑 CLI 全量体检）
+vmbench run             # CLI 全量 9 项体检（买机验机首选，跑完自动存入本地历史）
+vmbench run -q          # 快速 5 项必测（硬件 + 原生 IP + 测速 + IP 质量 + 流媒体解锁）
+vmbench run --share     # 跑完全量体检并直接生成 NodeSeek / HostLoc 晒单代码与高清长图
+```
+
+跑完后终端直接输出一屏白话**体检摘要卡**，核心指标不用翻长表：
+
+```text
+╭─ vmbench 体检摘要 ───────────────────────────────────────── v0.17.0 · 38.4s ─╮
+│ 机型配置    KVM · 2 核 AMD EPYC 9654 · 4.0 GB DDR5 · Debian 13              │
+│ 硬件跑分  ● 单核 3420 events/sec (旗舰单核) · 多核 6790 · 内存 34.0 GiB/s   │
+│ 超售体检  ● 干净  未见 CPU 抢占 (0.1%) · 无气球内存驱动 · 未开 KSM 内存合并 │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ 网络底细  ● 原生 IP (HK) · 机房托管段 (属性一致) · 公网直连                 │
+│ 回程线路  ● 电信:CN2GIA · 联通:9929 · 移动:CMIN2 · 全国均值 27/30/26ms      │
+│ 综合表现  ● 峰值 2.48 Gbps↓ / 1.92 Gbps↑ · Scamalytics 0/100 · 25端口放行   │
+│ 解锁表现  ● 解锁 11/12 · ✓Netflix[HK] ✓YouTube[HK] ✓Disney+[HK] ✓ChatGPT[SG]│
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+## 常见场景速查
+
+| 你想做什么 | 直接复制这条命令 |
+|---|---|
+| **新机完整验机**（9 项全跑，自动保存本地历史） | `vmbench run` |
+| **快速摸底**（跳过耗时的 31 省大包与回程追踪，保留硬件与解锁） | `vmbench run -q` |
+| **跑完直接发论坛晒单**（带实时防伪核验签章 + 自动复制发帖代码） | `vmbench run --share --tag "HK-EPYC"` |
+| **刚跑完忘了加 `--share`，直接补发最近一次报告**（免填路径） | `vmbench share` |
+| **1 秒查看 CPU 指令集与虚拟化超售底细** | `vmbench sysinfo` |
+| **只测硬件性能**（CPU + 内存 + 磁盘 IOPS） | `vmbench run --only hw` |
+| **只测流媒体 AI 解锁 + IP 风控质量** | `vmbench run --only media,ip` |
+| **只看三网回程路由与大陆 31 省延迟** | `vmbench run --only route,ping` |
+| **加测国内三网上下行带宽** | `vmbench run --speed-provider cloudflare,global,china_isp` |
+| **探测双栈（IPv4 + IPv6）或纯 IPv6 机器** | `vmbench run --dual` 或 `vmbench run -6` |
+| **指定解锁地区（如加测港台日韩全集或全部 200+ 服务）** | `vmbench run --only media --media-set hk,tw,jp,kr`（或 `all`） |
+| **同时导出本地双主题 HTML 与论坛折叠 Markdown 文件** | `vmbench run --html report.html --md report.md` |
+
+## 双主题报告与论坛晒单
+
+![双主题 HTML 与在线报告预览](docs/assets/html-report-preview.png)
+
+- **公网 IP 默认脱敏**：无论在终端、本地历史、HTML、Markdown 还是分享链接中，本机公网 IPv4 / IPv6 及关联网段默认自动脱敏，无需担心晒单暴露源站 IP 被打（仅本机自查需保留明文时才显式传 `--redact none`）。
+- **一键直贴 NodeSeek / HostLoc**：运行 `vmbench run --share` 或 `vmbench share` 后，默认上传脱敏报告至 [VPSHub 实测广场](https://vpshub.bestcheapvps.org/benchmark)，终端直接返回：
+  - **双主题在线报告页**（支持暗色 Dracula / 亮色 Clean 一键切换与打印直出）
+  - **Retina 高清 PNG 长图链接**
+  - **NodeSeek Markdown 与 HostLoc BBCode 现成发帖代码**（SSH 终端支持通过 OSC 52 自动写入你本地电脑剪贴板，打开论坛直接 `Ctrl+V` / `Cmd+V`）
+- **离线预览与多源兜底**：想先看一眼会上传什么内容，执行 `vmbench share --dry-run` 即可零网络本地预览；若主站不可达，自动回退至 `dpaste` / `0x0` / `paste.rs` 纯文本分享链。
+
+## 交互式分屏 TUI
+
+在 SSH 终端直接输入 `vmbench` 即可进入全鼠标 + 键盘支持的交互界面（兼容 `80×24` 小窗口与宽屏双栏布局）：
+
+| 按键 | 作用 |
+|---|---|
+| `r` | 在首页按当前预设**一键开始体检** |
+| `p` | 切换体检预设（`full` 全量 9 项 / `quick` 快速 5 项） |
+| `1` – `9` | 在首页/配置页勾选或取消对应模块；在体检报告页**秒跳对应分项详情** |
+| `Tab` / `Enter` | 在体检报告页切换「一屏总览」与「分项详情卡」视图 |
+| `m` | 导出论坛折叠版 Markdown 并尝试自动复制到剪贴板 |
+| `s` | 将当前报告另存为本地 JSON 与双主题 HTML 文件 |
+| `u` | 打开上传确认框，一键生成论坛晒单链接与高清卡片 |
+| `t` / `l` | 随时循环切换 8 款配色主题（`t`）或中英文界面语言（`l`，自动持久化） |
+| `?` / `q` | 查看快捷键帮助（`?`）或返回 / 安全退出（运行中按 `q` 会先弹窗确认并保留已测结果） |
+
+## 命令与常用参数
+
+### 6 个核心命令
+
+| 命令 | 说明 |
+|---|---|
+| `vmbench` | 启动交互式分屏 TUI（无 TTY 管道/脚本环境下自动执行 CLI 全量体检） |
+| `vmbench run [flags]` | 运行综合体检（默认全量 9 项并自动写入本地历史；加 `-q` 运行快速 5 项版） |
+| `vmbench sysinfo [--json]` | 快速查看 CPU、内存、磁盘、网卡、BBR 与 Balloon/KSM 虚拟化底细 |
+| `vmbench share [report.json]` | 默认直接上传最近一次本地体检报告生成晒单卡片（也可指定历史 JSON 文件） |
+| `vmbench history [id \| rm <id>]` | 列出本地历史体检记录、按 ID 重新查看详情，或用 `rm <id>` 删除记录 |
+| `vmbench update` / `uninstall` | `update` 原地自升级到最新 Release（`--check` 仅检查）；`uninstall` 干净自卸载（另有 `version` 查看版本号） |
+
+### 常用参数速查
+
+| 参数 | 默认值 | 用途说明 |
+|---|---|---|
+| `-q`, `--quick` | 关闭 | 快速体检：跑齐硬件、网络身份、测速、IP 质量与流媒体解锁 5 项核心指标 |
+| `--only <sections>` | 全部 9 项 | 仅跑指定模块（支持短别名：`hw,netinfo,route,ping,speed,ip,reach,mail,media`） |
+| `--skip <sections>` | — | 在当前预设基础上跳过指定模块 |
+| `--share` | 关闭 | 开测时建立实时防伪会话，跑完自动上传并打印论坛晒单代码与高清长图 |
+| `--tag <name>` | — | 为本次本地历史与在线晒单附加机型备注标签（如 `"DMIT-HK-Pro"`） |
+| `-4` / `-6` / `--dual` | `-4` | 指定测试使用的网络协议栈（纯 IPv4、纯 IPv6 或双栈同测） |
+| `--speed-provider <list>` | `cloudflare,global` | 测速源组合：`cloudflare`、`global`、`china_isp`、`speedtest_net`、`speedtest_cn`、`iperf3` |
+| `--route-presets <list>` | 默认三网代表点 | 回程路由目标集：`gz`、`bj`、`sh`、`cd`、`cernet`、`cstnet` |
+| `--media-set <set>` | `globe` | 解锁探测集：`globe`（国际主流 + AI 平台）、`all`（200+ 全量）或地区组合 `hk,tw,jp,kr,na,eu,ai` |
+| `--md <file>` | — | 导出适合直接粘贴论坛的折叠详情版 Markdown 报告 |
+| `--html <file>` | — | 导出单文件自包含的双主题（暗色/亮色）HTML 报告 |
+| `--json-out <file>` | — | 导出完整结构化 JSON 原始报告（供脚本归档或对比） |
+| `--redact <ips\|none>` | `ips` | 默认脱敏本机公网 IPv4/IPv6；传 `none` 保留明文地址 |
+| `--quiet` / `--lang` | 关闭 / 自动 | `--quiet` 隐藏实时进度框；`--lang zh-CN\|en` 强制切换中英文输出 |
+
+> 需要固定 `--hardware-tool`（如显式跑 Geekbench 5/6、`dd`、`stream`）、自定义 `--iperf-host`、离线节点目录 `--node-catalog`、大模型 MCP 接入或查阅 CLI 退出码？请看完整技术手册 **[docs/capabilities.md](docs/capabilities.md)**。
+
+## 安装、更新、卸载与平台支持
+
+### 更多安装与更新方式
+
+```bash
+# 系统级安装（写入 /usr/local/bin，仅在落盘时按需调用 sudo）
 curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash -s -- --system
 
-# Go 工具链
+# 使用 Go 1.26+ 源码编译安装
 go install github.com/cloudapp3/vmbench/cmd/vmbench@latest
+
+# 原地自升级（自动下载最新 Release 并按 checksums.txt 校验 SHA-256）
+vmbench update
+vmbench update --check           # 只检查是否有新版本，不替换二进制
 ```
 
-其他安装参数：`--version vX.Y.Z` 固定版本、`--no-modify-path` 不动 shell 启动文件、`--print-install-dir` 供脚本读取安装目录、`--skip-verify` 跳过校验。`--dir PATH`（等价环境变量 `VMBENCH_INSTALL_DIR`）自定义目录；显式目录绝不修改启动文件，请自行确保目录在 `PATH` 上。`GITHUB_TOKEN`/`GH_TOKEN` 可缓解 API 限流或访问私有 release。
-
-### 卸载
+### 一键干净卸载
 
 ```bash
+vmbench uninstall                # 预览将清理的历史记录、缓存工具与配置目录，确认后一并删除（加 --yes 免确认）
+# 若普通用户安装时自动写过 shell PATH，也可用安装脚本连同 PATH 标记行一起清理：
 curl -fsSL https://raw.githubusercontent.com/cloudapp3/vmbench/main/install.sh | bash -s -- --uninstall
 ```
 
-移除二进制、平台数据目录（Linux `~/.local/share/vmbench`，macOS `~/Library/Application Support/vmbench`，含全部本地测评历史）、TUI 偏好目录（Linux `~/.config/vmbench`；macOS 位于数据目录内）、手动创建的 `vmbench` systemd/launchd unit，以及安装脚本写入的 `# vmbench user install` PATH 条目。手写 PATH 行与自定义 `VMBENCH_HISTORY_DIR` 下的报告保留。root 系统级安装用 `sudo bash -s -- --uninstall`。
+### 跨平台兼容矩阵
 
-已安装的二进制也能自卸载：`vmbench uninstall` 先打印删除计划（历史报告条数、已获取的静态工具、TUI 偏好、数据目录、二进制本体），终端确认后按「目录 → 二进制」顺序删除；任一项失败即保留二进制，中断的卸载直接重跑即可。shell 启动文件与服务清理交给 `install.sh --uninstall`——它检测到该子命令会委托二进制卸载，之后停止手动创建的服务并清理 PATH 条目。参数：`--dry-run` 预览计划、`--yes` 跳过确认、`--json` 输出结构化计划/结果。
+| 能力模块 | Linux (`amd64` / `arm64` 等) | macOS (`Apple Silicon` / `Intel`) | Windows (`amd64` / `arm64`) |
+|---|:---:|:---:|:---:|
+| CLI / 分屏 TUI / HTML / JSON / 晒单 | ✅ 完整支持 | ✅ 完整支持 | ✅ 完整支持 |
+| 硬件算力与磁盘测评 | ✅ `sysbench` / `fio` / `openssl` + `builtin-go` 自动兜底 | ✅ `openssl` + 已装工具 / `builtin-go` | ✅ `WinSAT` + `builtin-go` |
+| 三网回程 / 31 省延迟 / 解锁风控 | ✅ 完整支持 | ✅ 完整支持 | ⚠️ 部分底层路由探测视权限与环境而定 |
 
-Windows：从 [Releases](https://github.com/cloudapp3/vmbench/releases) 下载 `vmbench-<version>-windows-<arch>.zip`（WinSAT 提供默认硬件探测）。
+> **零污染工具获取说明**：Linux 主机若未安装 `fio` 或 `sysbench`，`vmbench` 会自动拉取对应架构的固定版本静态二进制、校验 SHA-256 后存入用户缓存目录；若处于受限离线环境或传了 `--no-tools-fetch`，未就绪的外部工具会自动无缝回退到 `builtin-go` 纯 Go 实现，确保硬件跑分不留空白。
 
-### 自更新
+## 文档与社区
 
-```bash
-vmbench update                   # 检查并原地替换当前二进制
-vmbench update --check           # 只报告最新版本，不安装
-vmbench update --version v0.6.0  # 固定 / 降级到指定版本
-vmbench update --check --json    # 供脚本使用的结构化状态
-```
-
-下载按 release `checksums.txt` 校验 SHA-256，再以临时文件 + rename 原子替换正在运行的可执行文件。`GITHUB_TOKEN`/`GH_TOKEN` 用于 API 限流；`deb`/`rpm` 安装请走包管理器。
-
-## 命令
-
-| 命令 | 说明 |
-|------|------|
-| `vmbench` | 启动交互式 TUI（无交互终端时自动运行 CLI 全量体检） |
-| `vmbench run [flags]` | 一键运行全量 9 项体检（加 `-q` 运行快速体检，默认自动保存本地历史） |
-| `vmbench sysinfo [--json]` | 查看硬件配置与虚拟化超售底细 |
-| `vmbench share [report.json]` | 默认直接分享最近一次体检报告（也可指定历史 JSON 文件） |
-| `vmbench history [id \| rm <id>]` | 列出、查看或删除本地历史体检记录 |
-| `vmbench update [--check] [--version TAG]` | 从 GitHub Releases 自更新（SHA-256 校验） |
-| `vmbench uninstall [--yes]` | 干净卸载 vmbench 并清理本地缓存与历史数据 |
-| `vmbench version` | 查看版本 |
-
-## 常用参数
-
-| 参数 | 默认值 | 说明 |
-|------|---------|------|
-| `--iterations` | 纯硬件 3，综合体检 1 | 每个硬件 workload 的迭代次数（1-9） |
-| `--filter` | all | 正则选择 workload |
-| `--hardware-tool` | 平台默认 | sysbench、openssl、fio、dd、stream、mbw、geekbench、winsat、builtin 或 all |
-| `--disk-path` | 临时目录 | 磁盘测试目录。可传逗号分隔的多路径，或用 `auto` 选择可写挂载点 |
-| `--geekbench-version` | 自动 | 固定 Geekbench `4`、`5` 或 `6` |
-| `--preset` | `full` | 常用预设：`full`、`quick`（也可用 `-q`） |
-| `--verbose` | 关闭 | 展开终端诊断明细，包括硬件工具原始命令和来源状态 |
-| `--only` / `--skip` | — | 选择或跳过 section |
-| `--ip-version` | v4 | `v4`、`v6` 或 `dual` |
-| `--ping-scope` | core | `core`、`provinces`（31 省三网矩阵）或 `all` |
-| `--speed-provider` | cloudflare | cloudflare、global、speedtest_net、speedtest_cn、china_isp、speedtest_isp、iperf3 |
-| `--ip-quality-source` | builtin | builtin；可选 `securitycheck`（外部 18 库二进制） |
-| `--redact` | ips | 报告中掩码本机公网 IPv4/IPv6（`none` 保留真实地址） |
-| `--media-set` | `globe` | `globe` 覆盖 41 个国际平台（含 AI 服务）；`all` 跑全部，或组合地区 ID |
-| `--node-catalog` | embedded | `embedded`、`auto`（每次拉取，静默回退缓存/embedded）或 JSON 路径 |
-| `--node-revision` | — | 固定精确 catalog revision；不匹配时在探测前失败 |
-| `--iperf-host` | — | iperf3 speed provider 的服务器 |
-| `--json-out` / `--html` / `--markdown` | — | 导出 JSON / HTML / 论坛直贴 markdown 报告到文件（旧拼写 `--json PATH` 仍可用，会打印弃用提示） |
-| `--quiet` | false | 关闭进度输出 |
-| `--auto-swap` | false | （Linux）geekbench 低内存运行：免确认创建临时 swapfile，结束后移除 |
-| `--tag` | — | 为本地历史和分享报告添加标签 |
-| `--no-history` | false | 禁用自动保存本地历史 |
-| `--share` | false | 跑完上传并输出分享链接，支持 `--share-provider` 和 `--share-endpoint` |
-| `--lang` | auto | `en` 或 `zh-CN`（也支持 `VMBENCH_LANG`） |
-
-默认运行完整体检。可用 `--only hardware` 只跑硬件。未选预设或模块时，指定 `--filter`、`--hardware-tool` 等硬件专用参数也会选择硬件模式。仅选硬件时生成基准报告，其余组合生成综合体检报告。常用参数见 `vmbench --help`。
-
-退出码：`0` 全部成功 · `1` 没有产出可用报告 · `2` 用法 / 参数错误 · `3` 报告已写出但部分 workload 失败 · `130` Ctrl+C / SIGTERM 中断（已写出的部分报告保留）。
-
-报告默认脱敏：本机公网 IPv4/IPv6 在所有出口（console、JSON、HTML、markdown、历史、TUI、MCP）被一致替换为文档保留段占位地址（`203.0.113.x`、`2001:db8::x`），内嵌该地址的 BGP/CIDR 网段与反向 DNSBL 标签一并替换；内网 IP、hostname、路由 hop、远端节点 IP 保留。`--redact none` 退出脱敏（CLI 会打印分享警告）；TUI 与 MCP 恒为脱敏。
-
-`--markdown report.md` 导出论坛直贴版式。顶部是五项体检摘要，各分项原始表格默认折叠，头部带溯源行（版本、UTC 时间、catalog revision）。与 JSON/HTML 同源同脱敏。
-
-## 分享（share）
-
-`vmbench share <report.json|->` 把保存的 run 或体检报告转成可直贴内容，上传后返回链接。
-
-```bash
-vmbench share report.json --dry-run           # 打印 payload 与脱敏清单，零网络
-vmbench share report.json                     # 依次尝试 bench_hub、dpaste、0x0、paste_rs
-vmbench share --last --tag "我的机型"            # 分享最近一份本地历史报告
-vmbench --preset full --tag "我的机型" --share   # 开测时握手，体检结束后分享
-vmbench share report.json --provider 0x0      # 显式指定 provider 或 fallback 链
-vmbench share report.json --format json       # 改传脱敏后的报告 JSON
-vmbench share report.json --save-payload out.md    # 保存一份与上传字节完全一致的副本
-```
-
-默认向 VPSHub 上传脱敏 JSON，回退到文本服务时发送 Markdown。VPSHub 回执包含验真状态、中英文报告和 PNG 长图。CLI 输出 NodeSeek Markdown 和 HostLoc BBCode，交互终端可通过 OSC 52 复制。分享旧文件没有开测会话。CLI 会在上传前打印脱敏清单，`--dry-run` 可离线预览。`--redact none` 禁用客户端脱敏并打印警告。`--media full` 展开全部流媒体服务。
-
-默认链为 `bench_hub,dpaste,0x0,paste_rs`。网络错误、HTTP 5xx、403 或 429 会进入下一家，首选服务的 HTTP 404 也会触发回退。`VMBENCH_SHARE_URL` 或 `VMBENCH_HUB_URL` 可覆盖 VPSHub 上传地址。选择 `custom` 时需要用 `--share-endpoint` 提供 HTTPS 地址。上传体积上限为 512 KiB。
-
-## VPS 体检
-
-体检保留 YABS 式一键体验，section 按 ECS 式模块化组织：
-
-| Section | 用途 |
-|---------|------|
-| `hardware` | CPU / 内存 / 磁盘 benchmark 报告 |
-| `network_info` | 虚拟化、公网 IP、ASN/运营商、NAT 证据、BGP/RDAP 归属视图 |
-| `route` | 三网 / CERNET / CSTNET 路由诊断，回程线路判定（163 / 9929 / 4837 / CN2 / CMIN2 / CMI） |
-| `ping` | 核心节点 TCP 延迟 / 抖动 / 丢包，可加测 31 省三网大包 |
-| `speed` | Cloudflare / speedtest 下载 + 上传，可选国内三网或海外六区 |
-| `ip_quality` | 内置多源 IP 信誉、Scamalytics 欺诈分、ASN 与运营主体用途、DNSBL 和邮件端口 |
-| `reachability` | 网站 HTTPS 与 Telegram DC TCP 可达性 |
-| `mail` | 顺序探测邮件端口（open / refused / timeout / error） |
-| `media` | 流媒体 / AI 平台解锁探测（200+ 服务，UnlockTests） |
-
-常用预设为 `full` 和 `quick`。`full` 启用全部九项，默认采用 `--ping-scope all --speed-provider cloudflare,global`。`quick` 启用硬件、网络身份、测速、IP 质量和流媒体解锁。已有脚本仍可显式使用 `website`、`proxy` 和 `mail` 预设。
-
-```bash
-vmbench --only ping --ping-scope provinces
-vmbench --only speed --speed-provider global
-vmbench --only ip_quality
-vmbench run --dual
-vmbench --only ping,mail
-vmbench --route-presets gz,bj,sh,cd,cernet,cstnet
-vmbench --speed-provider china_isp
-vmbench --media-set jp,kr
-vmbench --only hardware --hardware-tool geekbench
-vmbench --node-catalog auto --save-history --history-tag weekly
-```
-
-体检只有在每个启用 section 都 `status=ok` 时才算成功；启用的空 / `skipped` / `partial` / `error` 状态都会让整轮失败。报告记录最终解析的节点目录来源 / revision 与所选节点 ID。
-
-## TUI
-
-直接运行 `vmbench`（无参数）：
-
-- **Dashboard**：测评 / 历史 / 系统信息入口，全程支持鼠标点击与滚轮。System 卡片显示本机公网 IPv4/IPv6 与 ASN 归属（启动异步探测，离线静默；展开系统信息另见国家与运营商）
-- **Config**：默认完整体检并只跑一轮，`1-9` 切换体检项，`p` 切换预设，`c` 切换国内三网测速，`d` 切换延迟范围，`g` 切换海外测速。高级设置可调整测速模式、流媒体区域、迭代次数、IP 版本、超时和目录来源
-- **Running**：两种形态共用一个进度页——硬件跑分显示 workload 网格，体检显示 section 网格；`q` / `Esc` / `Ctrl+C` 都先弹取消确认框，确认后已完成部分自动存入历史
-- **Results**：卡片 / 分组 / 平铺三视图；`d` 进单 workload 详情（指标、采样、错误、原始工具输出）；跑完自动保存进历史，`s` 另存文件
-- **体检结果**：`Tab` / `Enter` 在总览与详情卡之间切换，`↑↓` / `j` / `k` 滚动。`m` 导出论坛 Markdown 并尝试复制，`s` 保存 JSON 和 HTML，`u` 打开上传确认。
-- **History**：浏览保存的报告（时间、类型、标签、ID）；`Enter` 在结果页或体检页重新打开，`r` 重新加载，`d` 删除（带确认），`Esc` 逐级返回
-- **Themes / 语言**：任意页面按 `t` 循环主题、`l` 三态循环语言（自动 → English → 中文），选择本地持久化
-
-按键：`?` 帮助 · `↑↓` 导航 · `Enter` 选择 · `Tab` 切换视图 · `d` 详情 · `s` 保存 · `Esc` 返回 · `q` 或 `Ctrl+C` 退出（运行页为先确认）。所有页面支持 `PgUp/PgDn`、`Home/End` 和鼠标滚轮滚动；80x24 终端可完整操作。
-
-## 界面语言
-
-CLI、TUI 与 console/HTML 报告标签支持简体中文和英文——默认跟随系统语言（`LC_ALL`/`LANG`），可用 `--lang` 或 `VMBENCH_LANG` 覆盖，也可在 TUI 首页按 `l`（或点语言行）三态循环：自动（跟随系统）→ English → 中文，显式选择写入 TUI 配置。JSON 字段名、状态枚举、section ID 与 workload 名称在任何语言下保持英文。
-
-## 平台支持
-
-| 能力 | Linux | macOS | Windows |
-|------|:-----:|:-----:|:-------:|
-| CLI / TUI / JSON / HTML | ✅ | ✅ | ✅ |
-| 默认硬件工具 | ✅ sysbench / fio / openssl | ⚠️ openssl（其余装包解决） | ⚠️ WinSAT |
-| 体检网络诊断 | ✅ | ✅ | ⚠️ 部分 / 依赖环境 |
-| MCP stdio server | ✅ | ✅ | ✅ |
-
-Linux 主机缺 `fio` 或 `sysbench` 时会自动下载固定版本的静态二进制，校验 SHA-256 后写入用户缓存。默认工具仍不可用时，对应维度可使用标注为 `builtin-go` 的纯 Go 测项。可用 `--no-tools-fetch` 或 `VMBENCH_NO_TOOLS_FETCH=1` 关闭下载，用 `VMBENCH_TOOLS_URL` 指定镜像。
-
-网络 section 依赖本机路由、DNS、防火墙、IPv6 与沙箱权限；失败以结构化错误记录，不会被藏起来。
-
-## 文档
-
-| 主题 | 位置 |
-|------|------|
-| 能力全览：CLI 参数、体检、节点目录、MCP、报告格式、Go API | [docs/capabilities.md](docs/capabilities.md) |
-| 英文 README | [docs/README.en.md](docs/README.en.md) |
-| 中文快速说明 | [docs/README.zh-CN.md](docs/README.zh-CN.md) |
-| MCP 工具、客户端配置、安全默认 | [MCP 大模型接入](docs/capabilities.md#9-mcp-大模型接入) |
-| 节点目录信任模型 | [版本化 Node Catalog](docs/capabilities.md#版本化-node-catalog) |
-| 硬件工具矩阵与发现 | [硬件测评能力](docs/capabilities.md#4-硬件测评能力) |
-| 技术架构 / 当前状态 | [docs/tech-stack.md](docs/tech-stack.md) · [docs/current-state.md](docs/current-state.md) |
-| 贡献 / 源码构建 | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| 变更记录 | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
-| 外部文档站源码 | [cloudapp3/vmdocs](https://github.com/cloudapp3/vmdocs/tree/main/sites/vmbench/docs) |
-
-## 社区与支持
-
-- 🐛 发现 bug 或想要新功能？[提 issue](https://github.com/cloudapp3/vmbench/issues/new)
-- 🤝 想贡献？从 [CONTRIBUTING.md](CONTRIBUTING.md) 开始
-- 💬 社区聊天：[VMPulse Telegram](https://t.me/VMPulse)
+- 📖 **进阶与架构文档**：[能力与参数全览](docs/capabilities.md) · [英文说明 (English)](docs/README.en.md) · [产品说明](docs/product.md) · [技术架构](docs/tech-stack.md) · [变更记录](docs/CHANGELOG.md)
+- 🌐 **在线实测与排行**：[VPSHub 实测广场](https://vpshub.bestcheapvps.org/benchmark)
+- 🐛 **问题反馈与新需求**：[提交 GitHub Issue](https://github.com/cloudapp3/vmbench/issues/new) · [参与贡献 (CONTRIBUTING.md)](CONTRIBUTING.md)
+- 💬 **交流群组**：[VMPulse Telegram 社区](https://t.me/VMPulse)
 
 ## 许可证
 
-[MIT](LICENSE)
+基于 [MIT License](LICENSE) 开源。
