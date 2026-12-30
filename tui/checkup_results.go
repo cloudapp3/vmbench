@@ -925,6 +925,8 @@ func routeResultCard(r checkup.CheckupReport, width int) string {
 		switch checkup.RouteLineTone(item) {
 		case "ok":
 			color = t.Success
+		case "err":
+			color = t.Danger
 		case "warn":
 			color = t.Warning
 		}
@@ -1148,10 +1150,15 @@ func mediaResultCard(r checkup.CheckupReport, width int) string {
 		}
 		name := firstStr(item.Title, item.ID)
 		nameStyled := lipgloss.NewStyle().Foreground(t.Fg).Width(cellNameW).Render(truncStr(name, cellNameW))
-		ok := strings.EqualFold(item.Status, "available")
-		status := tuiCellStatus(ok)
-		if item.RawStatus == "Restricted" {
+		stLower := strings.ToLower(strings.TrimSpace(item.Status))
+		if strings.EqualFold(strings.TrimSpace(item.Message), "timeout") && stLower == "blocked" {
+			stLower = "timeout"
+		}
+		status := tuiCellStatus(stLower == "available")
+		if item.RawStatus == "Restricted" && stLower == "available" {
 			status = lipgloss.NewStyle().Foreground(t.Warning).Render("~")
+		} else if stLower == "timeout" || stLower == "unknown" {
+			status = lipgloss.NewStyle().Foreground(t.Muted).Render("·")
 		}
 		regTxt := strings.ToUpper(firstStr(item.Region, "-"))
 		region := lipgloss.NewStyle().Foreground(t.Muted).Width(4).Render(truncStr(regTxt, 4))

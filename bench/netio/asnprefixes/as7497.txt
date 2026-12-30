@@ -1,0 +1,3 @@
+# CSTNET IPv6 APNIC allocations (AS7497)
+2001:cc0::/32
+2400:dd00::/32

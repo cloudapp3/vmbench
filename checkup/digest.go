@@ -136,30 +136,108 @@ func resolveReportOriginVerdict(report CheckupReport) *netio.IPOriginVerdict {
 	return nil
 }
 
+// DigestRoutesCanonical returns the confidence-ranked CT/CU/CM return-route
+// summary using stable English carrier tags ("CT:163 / CU:4837 / CM:CMI") for
+// JSON payloads and downstream consumers such as VPSHub.
+func DigestRoutesCanonical(results []RouteRun) string {
+	return digestRoutesWithStyle(results, false, " / ")
+}
+
 func digestRoutes(results []RouteRun) string {
-	seenCarrier := map[string]string{}
+	return digestRoutesWithStyle(results, i18n.Lang() == "zh-CN", "/")
+}
+
+// routeDigestScore ranks one trace's return-route evidence so confirmed
+// backbone verdicts always win over unconfirmed trailing destination-network
+// delivery ("*_mixed") and inconclusive hop-only fallbacks. Confirmed standard
+// direct (Rank 2) and confirmed detour (Rank 1) share the same confidence band
+// (420) so majority city count decides between direct and detour for a carrier.
+func routeDigestScore(r RouteRun) (score int, label string) {
+	unknownLine := i18n.T("report.checkup.route.unknownLine")
+	if c := r.Classification; c != nil {
+		switch c.Confidence {
+		case "confirmed":
+			if line := strings.TrimSpace(RouteLineText(r)); line != "" && line != unknownLine {
+				band := c.Rank
+				if band == 1 {
+					band = 2
+				}
+				return 400 + band*10, compactRouteLabel(line)
+			}
+		case "mixed":
+			if line := strings.TrimSpace(RouteLineText(r)); line != "" && line != unknownLine {
+				if strings.Contains(strings.ToLower(c.Evidence), "carriage unconfirmed") {
+					return 200 + c.Rank*10, compactRouteLabel(line)
+				}
+				return 300 + c.Rank*10, compactRouteLabel(line)
+			}
+		}
+	}
+	if line := strings.TrimSpace(RouteLineText(r)); line != "" && line != unknownLine {
+		return 100, compactRouteLabel(line)
+	}
+	return 0, ""
+}
+
+func digestRoutesWithStyle(results []RouteRun, zhTag bool, sep string) string {
+	type labelVote struct {
+		score      int
+		count      int
+		firstIndex int
+	}
 	order := []string{"telecom", "unicom", "mobile"}
-	for _, r := range results {
+	byCarrier := make(map[string]map[string]*labelVote, len(order))
+	for idx, r := range results {
 		c := normalizeCarrierBucket(r.Target.Carrier)
 		if c == "" {
 			continue
 		}
-		if _, exists := seenCarrier[c]; exists {
+		score, compact := routeDigestScore(r)
+		if score <= 0 || compact == "" {
 			continue
 		}
-		line := strings.TrimSpace(RouteLineText(r))
-		if line == "" || line == i18n.T("report.checkup.route.unknownLine") {
+		votes := byCarrier[c]
+		if votes == nil {
+			votes = make(map[string]*labelVote, 4)
+			byCarrier[c] = votes
+		}
+		v, ok := votes[compact]
+		if !ok {
+			votes[compact] = &labelVote{score: score, count: 1, firstIndex: idx}
 			continue
 		}
-		seenCarrier[c] = shortCarrierTag(c) + ":" + compactRouteLabel(line)
+		if score > v.score {
+			v.score = score
+			v.count = 1
+			v.firstIndex = idx
+		} else if score == v.score {
+			v.count++
+		}
 	}
+
 	var out []string
 	for _, c := range order {
-		if val, ok := seenCarrier[c]; ok {
-			out = append(out, val)
+		votes := byCarrier[c]
+		if len(votes) == 0 {
+			continue
+		}
+		bestLabel := ""
+		var best *labelVote
+		for lbl, v := range votes {
+			if best == nil ||
+				v.score > best.score ||
+				(v.score == best.score && v.count > best.count) ||
+				(v.score == best.score && v.count == best.count && v.firstIndex < best.firstIndex) {
+				best = v
+				bestLabel = lbl
+			}
+		}
+		if bestLabel != "" {
+			tag := shortCarrierTagForStyle(c, zhTag)
+			out = append(out, tag+":"+bestLabel)
 		}
 	}
-	return strings.Join(out, "/")
+	return strings.Join(out, sep)
 }
 
 func normalizeCarrierBucket(raw string) string {
@@ -177,7 +255,11 @@ func normalizeCarrierBucket(raw string) string {
 }
 
 func shortCarrierTag(bucket string) string {
-	if i18n.Lang() == "zh-CN" {
+	return shortCarrierTagForStyle(bucket, i18n.Lang() == "zh-CN")
+}
+
+func shortCarrierTagForStyle(bucket string, zh bool) string {
+	if zh {
 		switch bucket {
 		case "telecom":
 			return "电信"
@@ -200,15 +282,21 @@ func shortCarrierTag(bucket string) string {
 }
 
 func compactRouteLabel(label string) string {
+	isDetour := strings.Contains(label, "[绕路线路]")
 	replacer := strings.NewReplacer(
 		"电信", "", "联通", "", "移动", "",
-		"[精品线路]", "", "[优质线路]", "", "[普通线路]", "",
-		"普通线路", "直连", "精品线路", "", "优质线路", "",
+		"[精品线路]", "", "[优化线路]", "", "[优质线路]", "",
+		"[普通直连]", "", "[普通线路]", "", "[绕路线路]", "",
+		"普通直连", "直连", "普通线路", "直连",
+		"精品线路", "", "优化线路", "", "优质线路", "",
 		"[]", "", "  ", " ",
 	)
 	res := strings.TrimSpace(replacer.Replace(label))
 	if res == "" {
 		return label
+	}
+	if isDetour && !strings.Contains(res, "绕") {
+		res += "(绕路)"
 	}
 	return res
 }

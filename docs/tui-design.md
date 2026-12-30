@@ -167,6 +167,10 @@ Go 主线覆盖 `hardware / network_info / route / ping / speed / ip_quality / r
 
 延迟卡片展示 China 三网大包矩阵及全国均值，测速卡片显示海外六区证据，IP 质量卡片展示多源风控和 ASN / 运营主体用途。
 
+流媒体卡片以低亮度圆点表示超时或未知，与明确受限或封锁的结果区分。
+
+Route 卡片按回程判定着色：精品线路、优化线路使用成功色，普通直连使用默认文字色，绕路线路使用危险色。线路档位与探测是否到达目标分开展示。
+
 Route/Ping 的结构化结果会区分 catalog protocol 与实际 `probe_protocol/probe_tool`。Route 另记录 `resolved_target`、`destination_reached` 和 `status=ok|partial|error`；TUI Route 卡片使用同一有效状态，跑满 hops 但未到目标会显示 `PARTIAL`，不会伪装为成功。Ping 将 TCP RST/refused 视为收到目标响应并以 `status=ok` 展示，报告中的 `connection_state=open|refused|mixed|no_response` 保留端口状态差异，真正无响应才是 loss。Mail 卡片消费顺序探测产生的 `open|refused|timeout|error`，只有 `open` 显示为可达。IP Quality fail-closed 且没有 score 时，结果卡仍展示 section error、RiskSummary 和 Port 25 状态/消息。
 
 ## History（报告历史）

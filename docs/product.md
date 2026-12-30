@@ -17,9 +17,9 @@ vmbench 是一款跨平台 VPS 测评工具，用 Go 编写，强调：
 
 - **硬件测评**：CPU / 内存 / 磁盘
 - **网络身份**：虚拟化、公网 IPv4/IPv6、ASN/provider/location、保守 NAT 证据、STUN NAT 类型（Full Cone/Restricted/Symmetric、hairpin、端口保持）、IP 的 BGP/RDAP 归属（注册网段/RIR/注册日期、上游/对等/IXP 与 Tier 1 标注）
-- **网络诊断**：版本化节点上的 route（含回程线路类型 163/9929/4837/CN2/CTGNET/CMIN2/CMI 判定与逐跳 ASN 标注）、ping、speed，以及网站/Telegram 可达性
+- **网络诊断**：版本化节点上的 route（默认针对普通用户骨干靶点探测，按精品/优化/普通直连/绕路四档判定 CN2/CTG/9929/CUG/CMIN2/163/4837/CMI/跨网借道/软银/IIJ/CERNET/CSTNET 并标注逐跳 ASN）、ping、speed，以及网站/Telegram 可达性
 - **IP 质量**：IP reputation / DNSBL / 邮件端口 / ipapi.is 归属交叉验证，opt-in 的 securityCheck 外部 18 库视角
-- **流媒体检测**：UnlockTests 全平台 200+ 流媒体/AI 服务解锁状态（可按地区子集运行）
+- **流媒体检测**：UnlockTests 全平台 200+ 流媒体/AI 服务解锁状态（可按地区子集运行），探测超时与访问受限分别记录
 - **速度测试**：Cloudflare / Speedtest.net / Speedtest.cn / iperf3，以及三网（电信/联通/移动）provider
 - **报告输出**：console / JSON / HTML
 - **本地历史**：安全保存、查询和删除报告
@@ -61,7 +61,7 @@ vmbench 输出的是原始测量数据：
 
 原始指标是唯一事实来源。确定性派生评估（综合 index/等级）由独立的 `score` Go 包基于版本化基线生成。
 
-测评 JSON 使用 schema v2 envelope：`report_kind`、`report_id`、app build、system、timestamps/duration、规范化 config、catalog provenance 和九个 section，同时保留旧 `version`/Unix time 字段给 v1 consumer。Route 结果包含 `resolved_target/destination_reached/status`，Ping 结果包含 `connection_state`。测评 HTML 展示硬件 workload、网络身份、完整 route hops、ping、speed provider、IP quality、网站/TG、mail、media 及其 detail/error，而不是只给 section 摘要。
+测评 JSON 使用 schema v2 envelope：`report_kind`、`report_id`、app build、system、timestamps/duration、规范化 config、catalog provenance 和九个 section，同时保留旧 `version`/Unix time 字段给 v1 consumer。Route 结果包含 `resolved_target/destination_reached/status`，可选的 `route.summary` 概括各运营商证据最充分的线路。Ping 结果包含 `connection_state`，流媒体结果支持 `timeout` 状态和对应的汇总计数。测评 HTML 展示硬件 workload、网络身份、完整 route hops、ping、speed provider、IP quality、网站/TG、mail、media 及其 detail/error。
 
 ## 界面语言
 

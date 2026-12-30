@@ -205,6 +205,7 @@ func Run(ctx context.Context, opts Options) CheckupReport {
 		}()
 	}
 	stage2WG.Wait()
+	reconcileRouteSection(ctx, &report)
 
 	// Stage 3 (Bandwidth-Saturating Isolated): Run Speed last on an idle NIC so
 	// download/upload saturation never pollutes Ping/Route RTT or drops packets.

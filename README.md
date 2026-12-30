@@ -15,10 +15,10 @@
 `vmbench` 是给买 VPS、测线路、在论坛发帖晒单的玩家准备的一键综合测评工具。把过去要装好几个脚本才能看全的指标收进一个零依赖单文件里，直接回答新机到手最关心的 6 个问题：
 
 - **硬件缩水或超售了吗？** — 实测 CPU 单多核、OpenSSL 加解密、内存读写带宽与磁盘 4K/1M IOPS，同步排查 CPU Steal 抢占、Virtio Balloon 气球内存与 KSM 内存合并。缺少 `sysbench` 或 `fio` 时自动切换内置纯 Go（`builtin-go`）测项补齐维度。
-- **商家宣传的「精品线路」是真的吗？** — 追踪电信、联通、移动及教育网/科技网真实回程路由，自动识别 `CN2 GIA`、`9929`、`CMIN2`、`4837`、`163`、`CMI`，搭配 China 三网大包（1360B）延迟矩阵，晚高峰绕路与丢包一目了然。
+- **商家宣传的「精品线路」是真的吗？** — 追踪电信、联通、移动及教育网/科技网真实回程路由，按「精品线路 / 优化线路 / 普通直连 / 绕路线路」四档区分 `CN2 GIA`、`CTG GIA`、`9929`、`CMIN2`、跨网借道、软银/IIJ、`4837`、`163`、`CMI` 与跨洋绕路，搭配 China 三网大包（1360B）延迟矩阵，晚高峰绕路与丢包一目了然。
 - **带宽到底能跑多快？** — 支持 Cloudflare、全球多区域互联节点、国内三网、Ookla `speedtest.net`、`speedtest.cn`，或用 `iperf3` 直打你自己的测速端。
 - **IP 干不干净、是不是原生 IP？** — 核对 RIR 注册地与 BGP/Geo 归属判定**原生 IP / 广播 IP**，交叉比对 Scamalytics 欺诈分、IPinfo、IP2Location、ASN 与运营主体属性一致性（机房托管 vs 家宽运营商）、DNSBL 黑名单及 25 邮局端口封禁情况。
-- **能解锁哪些流媒体和 AI？** — 内置 200+ 流媒体与 AI 平台探测（Netflix、Disney+、YouTube、TikTok、ChatGPT、Claude、Gemini 等），直出可用状态与精确落地地区代码。
+- **能解锁哪些流媒体和 AI？** — 内置 200+ 流媒体与 AI 平台探测（Netflix、Disney+、YouTube、TikTok、ChatGPT、Claude、Gemini 等），直出可用状态与落地地区代码。超时单独标记。
 - **发帖晒单安全吗、会把机器搞乱吗？** — 所有输出默认自动掩码本机公网 IPv4/IPv6；不加 `--share` 绝不联网上传。外部静态工具仅放入当前用户缓存目录，不改系统 `apt`/`yum` 软件包，`vmbench uninstall` 一键全清。
 
 ![9 大测评维度与三阶段无干扰流水线](docs/assets/checkup-overview-zh.png)

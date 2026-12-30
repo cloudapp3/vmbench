@@ -23,7 +23,7 @@ const (
 	maxTTL                 = 30
 	traceTimeout           = 15 * time.Second
 	tracePort              = 80
-	maxConcurrentTraces    = 10
+	maxConcurrentTraces    = 4
 	maxTraceErrorOutputLen = 256
 )
 

@@ -634,6 +634,10 @@ func populateVisualDashboard(data *reportCardViewData, rawJSON []byte) {
 		switch checkup.RouteLineTone(rt) {
 		case "ok":
 			tone = "good"
+		case "muted":
+			tone = "muted"
+		case "err":
+			tone = "bad"
 		}
 		conf := "-"
 		if rt.Classification != nil {
@@ -676,8 +680,11 @@ func populateVisualDashboard(data *reportCardViewData, rawJSON []byte) {
 				name = item.ID
 			}
 			badge, tone := "未知", "muted"
-			st := item.Status
-			if item.RawStatus == "Restricted" {
+			st := strings.ToLower(strings.TrimSpace(item.Status))
+			if strings.EqualFold(strings.TrimSpace(item.Message), "timeout") && st == "blocked" {
+				st = "timeout"
+			}
+			if item.RawStatus == "Restricted" && st == "available" {
 				st = "restricted"
 			}
 			switch st {
@@ -687,6 +694,8 @@ func populateVisualDashboard(data *reportCardViewData, rawJSON []byte) {
 				badge, tone = "仅自制", "warn"
 			case "blocked":
 				badge, tone = "未解锁", "bad"
+			case "timeout":
+				badge, tone = "超时", "muted"
 			}
 			data.MediaItems = append(data.MediaItems, webMediaItem{
 				Name:   name,

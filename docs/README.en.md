@@ -15,10 +15,10 @@
 `vmbench` is an all-in-one VPS benchmark toolkit built for people who buy, compare, and share real-world server results. Instead of chaining half a dozen shell scripts together, one static binary answers the six questions you actually care about on a fresh machine:
 
 - **Did the hardware get oversold or throttled?** — Benchmarks single/multi-core CPU, OpenSSL crypto, memory bandwidth, and 4K/1M disk IOPS while checking CPU Steal, Virtio Balloon drivers, and KSM memory merging. When `sysbench` or `fio` isn't available, built-in pure-Go (`builtin-go`) workloads fill in automatically.
-- **Is that "premium China route" real?** — Traces return routes across China Telecom, Unicom, Mobile, CERNET, and CSTNET with automatic line detection (`CN2 GIA`, `9929`, `CMIN2`, `4837`, `163`, `CMI`), paired with a China 3-carrier large-packet (`1360B`) latency matrix.
+- **Is that "premium China route" real?** — Traces return routes across China Telecom, Unicom, Mobile, CERNET, and CSTNET with automatic line detection (`CN2 GIA`, `9929`, `CMIN2`, `4837`, `163`, `CMI`, `CERNET`, `CSTNET`), paired with a China 3-carrier large-packet (`1360B`) latency matrix.
 - **How fast is the network under real load?** — Tests peak throughput across Cloudflare, global regional interconnects, China per-carrier nodes, Ookla `speedtest.net`, `speedtest.cn`, or your own `iperf3` server.
 - **Is the IP native and clean?** — Verifies RIR registration vs. BGP/Geo location (**Native IP vs. Broadcast IP**), cross-checks Scamalytics fraud score, IPinfo, IP2Location, ASN vs. company usage consistency (Hosting vs. ISP), DNSBL blacklists, and port 25 outbound status.
-- **What does it unlock?** — Probes 200+ streaming and AI services (Netflix, Disney+, YouTube, TikTok, ChatGPT, Claude, Gemini, and more) with exact landing region codes.
+- **What does it unlock?** — Probes 200+ streaming and AI services (Netflix, Disney+, YouTube, TikTok, ChatGPT, Claude, Gemini, and more) with landing region codes. Reports timeouts separately.
 - **Is it safe to share, and will it clutter my box?** — Your machine's public IPv4/IPv6 addresses are redacted automatically across every output, and nothing is uploaded unless you pass `--share` or run `vmbench share`. Static helper binaries stay strictly inside your user cache (`apt`/`yum` stay untouched), and `vmbench uninstall` removes everything cleanly.
 
 ![9 Benchmark Dimensions & 3-Stage Zero-Interference Pipeline](assets/checkup-overview-en.png)

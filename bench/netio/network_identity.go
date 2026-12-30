@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudapp3/vmbench/internal/netx"
@@ -93,13 +94,14 @@ type publicIPMetadata struct {
 }
 
 type networkIdentityDependencies struct {
-	localAddresses func() ([]LocalGlobalAddress, []error)
-	publicIP       func(context.Context, string) (string, error)
-	metadata       func(context.Context, string) (publicIPMetadata, error)
-	stunNAT        func(context.Context, string) *NATProbeEvidence
-	ipBGP          func(context.Context, string) *IPBGPEvidence
-	cidrNeighbors  func(context.Context, string) *CIDRNeighborsEvidence
-	ipv6Subnet     func(context.Context, string) *IPv6SubnetInfo
+	localAddresses   func() ([]LocalGlobalAddress, []error)
+	publicIP         func(context.Context, string) (string, error)
+	metadata         func(context.Context, string) (publicIPMetadata, error)
+	stunNAT          func(context.Context, string) *NATProbeEvidence
+	skipSTUNOnDirect bool
+	ipBGP            func(context.Context, string) *IPBGPEvidence
+	cidrNeighbors    func(context.Context, string) *CIDRNeighborsEvidence
+	ipv6Subnet       func(context.Context, string) *IPv6SubnetInfo
 }
 
 type identityFamilyResult struct {
@@ -112,13 +114,14 @@ type identityFamilyResult struct {
 // available.
 func ProbeNetworkIdentity(ctx context.Context, ipVersion string) (*NetworkIdentityResult, error) {
 	return probeNetworkIdentity(ctx, ipVersion, networkIdentityDependencies{
-		localAddresses: collectLocalGlobalAddresses,
-		publicIP:       queryPublicIP,
-		metadata:       queryPublicIPMetadata,
-		stunNAT:        ProbeNATType,
-		ipBGP:          ProbeIPBGP,
-		cidrNeighbors:  ProbeCIDRNeighbors,
-		ipv6Subnet:     ProbeIPv6Subnet,
+		localAddresses:   collectLocalGlobalAddresses,
+		publicIP:         queryPublicIP,
+		metadata:         queryPublicIPMetadata,
+		stunNAT:          ProbeNATType,
+		skipSTUNOnDirect: true,
+		ipBGP:            ProbeIPBGP,
+		cidrNeighbors:    ProbeCIDRNeighbors,
+		ipv6Subnet:       ProbeIPv6Subnet,
 	})
 }
 
@@ -211,21 +214,51 @@ func probeNetworkIdentity(ctx context.Context, ipVersion string, deps networkIde
 		result.NAT = append(result.NAT, buildNATHeuristic(family, familyResult.identity, localAddresses, localStatus))
 	}
 
-	// STUN NAT classification is supplementary evidence: failures surface as
-	// a structured status and never fail the identity probe.
-	if deps.stunNAT != nil {
-		result.STUNNAT = deps.stunNAT(ctx, ipVersion)
-	}
+	// Run supplementary probes concurrently instead of stacking their timeouts
+	// end-to-end. When every observed public IP is directly bound to a local
+	// interface, skip multi-server RFC 5780 STUN NAT probing immediately.
+	primaryIdentity := primaryPublicIdentity(result)
+	var suppWG sync.WaitGroup
 
-	// RDAP/BGP ownership and upstream view for the primary public address;
-	// also supplementary and error-tolerant.
-	if deps.ipBGP != nil {
-		if identity := primaryPublicIdentity(result); identity != nil {
-			result.IPBGP = deps.ipBGP(ctx, identity.IP)
+	if deps.stunNAT != nil {
+		if deps.skipSTUNOnDirect && allObservedNATDirect(result.NAT) {
+			result.STUNNAT = DirectInterfaceNATEvidence()
+		} else {
+			suppWG.Add(1)
+			go func() {
+				defer suppWG.Done()
+				result.STUNNAT = deps.stunNAT(ctx, ipVersion)
+			}()
 		}
 	}
-	if identity := primaryPublicIdentity(result); identity != nil {
-		regCountry, rirName, orgName := "", "", firstNonEmpty(identity.Org, identity.ISP)
+	if deps.ipBGP != nil && primaryIdentity != nil {
+		ip := primaryIdentity.IP
+		suppWG.Add(1)
+		go func() {
+			defer suppWG.Done()
+			result.IPBGP = deps.ipBGP(ctx, ip)
+		}()
+	}
+	if deps.cidrNeighbors != nil && result.PublicIPv4 != nil {
+		ip4 := result.PublicIPv4.IP
+		suppWG.Add(1)
+		go func() {
+			defer suppWG.Done()
+			result.CIDRNeighbors = deps.cidrNeighbors(ctx, ip4)
+		}()
+	}
+	if deps.ipv6Subnet != nil && result.PublicIPv6 != nil {
+		ip6 := result.PublicIPv6.IP
+		suppWG.Add(1)
+		go func() {
+			defer suppWG.Done()
+			result.IPv6Subnet = deps.ipv6Subnet(ctx, ip6)
+		}()
+	}
+	suppWG.Wait()
+
+	if primaryIdentity != nil {
+		regCountry, rirName, orgName := "", "", firstNonEmpty(primaryIdentity.Org, primaryIdentity.ISP)
 		if result.IPBGP != nil {
 			regCountry = result.IPBGP.Country
 			rirName = result.IPBGP.RIR
@@ -233,16 +266,7 @@ func probeNetworkIdentity(ctx context.Context, ipVersion string, deps networkIde
 				orgName = result.IPBGP.NetworkName + " " + orgName
 			}
 		}
-		result.OriginVerdict = EvaluateIPOrigin(identity.CountryCode, regCountry, rirName, identity.ASN, orgName, false)
-	}
-
-	// Active-neighbor estimates for the local /24 and announced CIDR, plus
-	// the on-link IPv6 prefix length; both supplementary.
-	if deps.cidrNeighbors != nil && result.PublicIPv4 != nil {
-		result.CIDRNeighbors = deps.cidrNeighbors(ctx, result.PublicIPv4.IP)
-	}
-	if deps.ipv6Subnet != nil && result.PublicIPv6 != nil {
-		result.IPv6Subnet = deps.ipv6Subnet(ctx, result.PublicIPv6.IP)
+		result.OriginVerdict = EvaluateIPOrigin(primaryIdentity.CountryCode, regCountry, rirName, primaryIdentity.ASN, orgName, false)
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -256,6 +280,20 @@ func probeNetworkIdentity(ctx context.Context, ipVersion string, deps networkIde
 
 // primaryPublicIdentity prefers the observed IPv4 identity and falls back to
 // IPv6, mirroring the v4-first convention of the other network probes.
+func allObservedNATDirect(entries []NATHeuristic) bool {
+	observed := 0
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.PublicIP) == "" {
+			continue
+		}
+		observed++
+		if entry.Status != NATStatusDirect {
+			return false
+		}
+	}
+	return observed > 0
+}
+
 func primaryPublicIdentity(result *NetworkIdentityResult) *PublicIPIdentity {
 	if result == nil {
 		return nil

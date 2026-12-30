@@ -141,6 +141,26 @@ func TestParseOpenSSLMRBestBPS(t *testing.T) {
 	if got != 1465597952.00 {
 		t.Fatalf("expected last +F throughput, got %f", got)
 	}
+
+	singleBlock := `+H:16384
++F:25:AES-256-CBC:2147483648.00`
+	if gotSingle := parseOpenSSLMRBestBPS(singleBlock); gotSingle != 2147483648.00 {
+		t.Fatalf("expected single-block +F throughput, got %f", gotSingle)
+	}
+}
+
+func TestOpenSSLWorkloadBuildArgsUsesSingleBlockAndEVP(t *testing.T) {
+	w := &opensslWorkload{algo: "aes-256-cbc", seconds: 2, blockBytes: 16384, useEVP: true}
+	got := strings.Join(w.buildArgs(true), " ")
+	want := "speed -mr -seconds=2 -bytes 16384 -evp aes-256-cbc"
+	if got != want {
+		t.Fatalf("fast buildArgs = %q, want %q", got, want)
+	}
+	gotLegacy := strings.Join(w.buildArgs(false), " ")
+	wantLegacy := "speed -mr -seconds=2 aes-256-cbc"
+	if gotLegacy != wantLegacy {
+		t.Fatalf("legacy buildArgs = %q, want %q", gotLegacy, wantLegacy)
+	}
 }
 
 func TestStandardizeHardwareTools(t *testing.T) {

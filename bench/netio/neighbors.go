@@ -41,7 +41,28 @@ type IPv6SubnetInfo struct {
 
 // neighborProbeTimeout bounds the bgp.tools prefix-map fetches and the IPv6
 // prefix discovery, neither of which observes the caller context.
-const neighborProbeTimeout = 20 * time.Second
+const neighborProbeTimeout = 6 * time.Second
+
+// sanitizeNeighborFetchError translates upstream bgp.tools HTML anti-bot
+// challenge responses (which basics reports as "invalid PNG format") into a
+// clean, non-alarming availability status so internal image decoder errors do
+// not leak into reports.
+func sanitizeNeighborFetchError(err error) (upstreamChallenge bool, message string) {
+	if err == nil {
+		return false, ""
+	}
+	raw := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(raw)
+	if strings.Contains(lower, "invalid png format") ||
+		strings.Contains(lower, "failed to decode png") ||
+		strings.Contains(lower, "empty response body") ||
+		strings.Contains(lower, "403") ||
+		strings.Contains(lower, "429") ||
+		strings.Contains(lower, "503") {
+		return true, "upstream prefix map unavailable (bgp.tools challenge)"
+	}
+	return false, raw
+}
 
 var ipv6MaskValueRe = regexp.MustCompile(`/(\d+)`)
 
@@ -87,13 +108,19 @@ func ProbeCIDRNeighbors(ctx context.Context, ipv4 string) *CIDRNeighborsEvidence
 		awaited = 2
 	}
 	failures := make([]string, 0, 2)
+	allUpstreamChallenges := true
 	for i := 0; i < awaited; i++ {
 		result := <-results
 		switch {
 		case result.err != nil || result.active <= 0:
 			if result.err != nil {
-				failures = append(failures, result.prefix+": "+result.err.Error())
+				challenge, clean := sanitizeNeighborFetchError(result.err)
+				if !challenge {
+					allUpstreamChallenges = false
+				}
+				failures = append(failures, result.prefix+": "+clean)
 			} else {
+				allUpstreamChallenges = false
 				failures = append(failures, result.prefix+": no active addresses observed")
 			}
 		case result.isPrefix:
@@ -109,6 +136,9 @@ func ProbeCIDRNeighbors(ctx context.Context, ipv4 string) *CIDRNeighborsEvidence
 		evidence.Status = "ok"
 	case evidence.SubnetActive > 0 || evidence.PrefixActive > 0:
 		evidence.Status = "partial"
+	case len(failures) > 0 && allUpstreamChallenges:
+		evidence.Status = "unavailable"
+		evidence.Message = "upstream prefix map unavailable (bgp.tools challenge)"
 	case len(failures) > 0:
 		evidence.Status = "error"
 		evidence.Message = strings.Join(failures, "; ")

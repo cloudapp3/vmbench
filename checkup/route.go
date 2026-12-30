@@ -9,23 +9,39 @@ import (
 	"github.com/cloudapp3/vmbench/bench/netio"
 	"github.com/cloudapp3/vmbench/i18n"
 	"github.com/cloudapp3/vmbench/nodecatalog"
-	"github.com/oneclickvirt/backtrace/model"
 )
 
 // routeConfidenceInconclusive mirrors the stable machine-readable confidence
-// token of the upstream backtrace classification (its constants are
-// unexported). Inconclusive evidence earns no display label, so callers fall
-// back to observed carrier ASN evidence instead of showing a dead end.
+// token of the return-route classifier. Inconclusive evidence earns no display
+// label, so callers fall back to observed carrier ASN evidence instead of
+// showing a dead end.
 const routeConfidenceInconclusive = "inconclusive"
 
-// routeASNGrades grades the carrier backbone keys behind the ECS-style line
-// labels for display tone, mirroring the upstream rank semantics: 3 marks
-// premium/quality backbones (CN2GIA/GT, CTGNET, CMIN2, 9929, CUG), 2 marks
-// plain backbone lines (163, 4837, CMI/CMNET).
+// routeASNGrades grades the carrier backbone keys behind fallback line labels
+// for display tone: >=3 marks premium/optimized backbones, 2 marks standard
+// direct backbones (163, 4837, CMI/CMNET, CERNET, CSTNET).
 var routeASNGrades = map[string]int{
-	"AS4809a": 3, "AS23764": 3, "AS58807": 3,
-	"AS4809b": 3, "AS9929": 3, "AS10099": 3,
+	"AS4809a": 5, "AS58807": 5, "AS9929": 5,
+	"AS4809b": 4, "AS23764": 3, "AS10099": 3,
 	"AS4134": 2, "AS4837": 2, "AS9808": 2, "AS58453": 2,
+	"AS4538": 2, "AS7497": 2,
+}
+
+// observedASNLineLabels maps carrier backbone keys to unified 4-tier display
+// labels when falling back to raw ObservedASNs on legacy/inconclusive traces.
+var observedASNLineLabels = map[string]string{
+	"AS4809a": "电信CN2GIA [精品线路]",
+	"AS4809b": "电信CN2GT [优化线路]",
+	"AS23764": "电信CTGNET [优化线路]",
+	"AS4134":  "电信163 [普通直连]",
+	"AS9929":  "联通9929 [精品线路]",
+	"AS10099": "联通CUG [优化线路]",
+	"AS4837":  "联通4837 [普通直连]",
+	"AS58807": "移动CMIN2 [精品线路]",
+	"AS58453": "移动CMI [普通直连]",
+	"AS9808":  "移动CMNET [普通直连]",
+	"AS4538":  "教育网CERNET [普通直连]",
+	"AS7497":  "科技网CSTNET [普通直连]",
 }
 
 func runRouteSection(ctx context.Context, opts Options, report *CheckupReport) {
@@ -48,18 +64,61 @@ func runRouteSection(ctx context.Context, opts Options, report *CheckupReport) {
 		section.Message = err.Error()
 		return
 	}
-	// Best-effort line classification from the collected hop evidence; a
-	// classification miss never fails the route section.
+	// Initial hop-level classification; reconcileRouteSection re-evaluates with
+	// host origin country and ChinaPing averages once Stage 2 finishes.
 	netio.ClassifyTraceResults(ctx, results)
 	section.Results = results
+	section.Summary = DigestRoutesCanonical(results)
 	section.Status, section.Message = summarizeRouteResults(results)
+}
+
+// reconcileRouteSection re-evaluates return-route classifications after
+// concurrent Stage-2 sections finish so the VPS's resolved CountryCode and
+// nationwide ChinaPing carrier averages can distinguish standard direct lines
+// from geographic detours without race conditions or extra network requests.
+func reconcileRouteSection(ctx context.Context, report *CheckupReport) {
+	if report == nil || !report.Route.Enabled || len(report.Route.Results) == 0 {
+		return
+	}
+	meta := buildRouteClassifyContext(*report)
+	if meta.OriginCountry == "" && len(meta.CarrierPingAvgMs) == 0 {
+		return
+	}
+	netio.ClassifyTraceResultsWithContext(ctx, report.Route.Results, meta)
+	report.Route.Summary = DigestRoutesCanonical(report.Route.Results)
+	report.Route.Status, report.Route.Message = summarizeRouteResults(report.Route.Results)
+}
+
+func buildRouteClassifyContext(report CheckupReport) netio.RouteClassifyContext {
+	var meta netio.RouteClassifyContext
+	if ni := report.NetworkInfo.Result; ni != nil {
+		if ni.OriginVerdict != nil && strings.TrimSpace(ni.OriginVerdict.GeoCountry) != "" {
+			meta.OriginCountry = strings.TrimSpace(ni.OriginVerdict.GeoCountry)
+		} else if ni.PublicIPv4 != nil && strings.TrimSpace(ni.PublicIPv4.CountryCode) != "" {
+			meta.OriginCountry = strings.TrimSpace(ni.PublicIPv4.CountryCode)
+		} else if ni.PublicIPv6 != nil && strings.TrimSpace(ni.PublicIPv6.CountryCode) != "" {
+			meta.OriginCountry = strings.TrimSpace(ni.PublicIPv6.CountryCode)
+		}
+	}
+	if meta.OriginCountry == "" && report.IPQuality.Result != nil {
+		iq := report.IPQuality.Result
+		if iq.OriginVerdict != nil && strings.TrimSpace(iq.OriginVerdict.GeoCountry) != "" {
+			meta.OriginCountry = strings.TrimSpace(iq.OriginVerdict.GeoCountry)
+		} else if iq.BasicInfo != nil && strings.TrimSpace(iq.BasicInfo.CountryCode) != "" {
+			meta.OriginCountry = strings.TrimSpace(iq.BasicInfo.CountryCode)
+		}
+	}
+	if report.Ping.ProvinceMatrix != nil && len(report.Ping.ProvinceMatrix.CarrierAvgMs) > 0 {
+		meta.CarrierPingAvgMs = report.Ping.ProvinceMatrix.CarrierAvgMs
+	}
+	return meta
 }
 
 func isBackboneConfirmedPartial(item netio.TraceProbeResult) bool {
 	if item.EffectiveStatus() != netio.TraceStatusPartial {
 		return false
 	}
-	if item.Classification == nil || item.Classification.Confidence != "confirmed" || item.Classification.Rank < 2 {
+	if item.Classification == nil || item.Classification.Confidence != "confirmed" || item.Classification.Rank < 1 {
 		return false
 	}
 	validHops := 0
@@ -123,12 +182,11 @@ func traceDestinationReachedText(value *bool) string {
 	return "no"
 }
 
-// RouteLineText renders the ECS-style return-route line label for one trace
-// result. The conservative classification label wins (legacy alignment
-// whitespace collapsed); reports that predate classification, or that
-// resolved inconclusively, fall back to translating observed carrier ASNs
-// through the upstream label table; when neither exists a localized
-// unknown-line label is returned so line columns never render empty.
+// RouteLineText renders the 4-tier return-route line label for one trace
+// result. Confirmed/mixed classification labels win (legacy alignment
+// whitespace collapsed); reports that predate classification or resolved
+// inconclusively fall back to translating observed China-carrier ASNs; when
+// neither exists a localized unknown-line label is returned.
 func RouteLineText(result netio.TraceProbeResult) string {
 	if label := classificationLineLabel(result.Classification); label != "" {
 		return label
@@ -139,14 +197,17 @@ func RouteLineText(result netio.TraceProbeResult) string {
 	return i18n.T("report.checkup.route.unknownLine")
 }
 
-// RouteLineTone grades the return-route evidence for display color, shared
-// by console, HTML, and TUI so every face agrees: "ok" marks premium or
-// quality lines (upstream rank >= 3), "muted" marks confirmed plain backbone
-// lines such as 163/4837/CMI, and "warn" marks inconclusive or missing
-// evidence.
+// RouteLineTone grades the return-route evidence for display color across
+// console, HTML, webviewer, and TUI:
+//   - "ok"    : premium ([精品线路], rank 5) or optimized ([优化线路], rank 3..4)
+//   - "muted" : confirmed standard direct ([普通直连], rank 2)
+//   - "err"   : confirmed detour ([绕路线路], rank 1 / detour=true)
+//   - "warn"  : inconclusive or missing evidence
 func RouteLineTone(result netio.TraceProbeResult) string {
 	if label := classificationLineLabel(result.Classification); label != "" {
 		switch {
+		case result.Classification.Detour || result.Classification.Rank == 1:
+			return "err"
 		case result.Classification.Rank >= 3:
 			return "ok"
 		case result.Classification.Rank == 2:
@@ -171,9 +232,6 @@ func RouteLineTone(result netio.TraceProbeResult) string {
 	}
 }
 
-// classificationLineLabel renders the classification display label. Non-empty
-// labels fall back to the machine code; inconclusive evidence yields nothing
-// so callers can descend to observed ASN evidence.
 func classificationLineLabel(classification *netio.RouteClassification) string {
 	if classification == nil || classification.Confidence == routeConfidenceInconclusive {
 		return ""
@@ -184,14 +242,13 @@ func classificationLineLabel(classification *netio.RouteClassification) string {
 	return strings.TrimSpace(classification.Code)
 }
 
-// observedLineLabels translates the ordered carrier backbone keys into the
-// classic ECS line labels from the upstream table.
 func observedLineLabels(asns []string) []string {
 	keys := observedLineKeys(asns)
 	labels := make([]string, 0, len(keys))
 	seen := make(map[string]struct{}, len(keys))
 	for _, key := range keys {
-		label := strings.Join(strings.Fields(model.M[key]), " ")
+		rawLabel := observedASNLineLabels[key]
+		label := strings.Join(strings.Fields(rawLabel), " ")
 		if label == "" {
 			continue
 		}
@@ -204,11 +261,8 @@ func observedLineLabels(asns []string) []string {
 	return labels
 }
 
-// observedLineKeys normalizes and orders observed China-carrier backbone
-// ASNs, mirroring the upstream renderer's AS4809 disambiguation: AS4809 seen
-// together with AS4134 is the CN2 GT hand-off toward the 163 backbone, while
-// AS4809 alone indicates the CN2 GIA backbone. The raw AS4809 key is
-// superseded by that pair and dropped.
+// observedLineKeys normalizes and orders observed China-carrier backbone ASNs,
+// disambiguating AS4809+AS4134 (CN2 GT) vs AS4809 alone (CN2 GIA).
 func observedLineKeys(asns []string) []string {
 	seen := make(map[string]struct{}, len(asns))
 	normalized := make([]string, 0, len(asns))
@@ -243,9 +297,6 @@ func observedLineKeys(asns []string) []string {
 	return ordered
 }
 
-// routeConfidenceText renders the raw classification confidence token. Raw
-// tokens stay untranslated like the ok/partial/error status vocabulary; a
-// missing or inconclusive classification renders as a dash.
 func routeConfidenceText(classification *netio.RouteClassification) string {
 	if classification == nil || classification.Confidence == routeConfidenceInconclusive {
 		return "-"
@@ -253,8 +304,6 @@ func routeConfidenceText(classification *netio.RouteClassification) string {
 	return classification.Confidence
 }
 
-// routeStatusText merges reachability status with destination evidence; the
-// per-target hop list and probe provenance remain available in HTML and JSON.
 func routeStatusText(item RouteRun) string {
 	status := item.EffectiveStatus()
 	if item.DestinationReached != nil && !*item.DestinationReached && status != netio.TraceStatusError {
@@ -264,6 +313,21 @@ func routeStatusText(item RouteRun) string {
 		status += ": " + message
 	}
 	return status
+}
+
+// isPremiumHostedRouteTarget identifies catalog nodes hosted inside premium
+// carrier networks (AS4809 CN2, AS9929 CUII A-Net, AS58807 CMIN2). Tracing
+// toward an endpoint hosted inside AS9929/AS4809/AS58807 forces trailing hops
+// onto that premium network regardless of how real residential 163/4837/CMNET
+// users are routed, so default return-route sweeps exclude them unless
+// explicitly requested.
+func isPremiumHostedRouteTarget(target netio.TraceTarget) bool {
+	switch target.AS {
+	case 4809, 9929, 58807:
+		return true
+	default:
+		return false
+	}
 }
 
 func routeTargetsForPresets(presets []string) []netio.TraceTarget {
@@ -276,9 +340,7 @@ func routeTargetsForPresets(presets []string) []netio.TraceTarget {
 
 func routeTargetsForManifest(manifest nodecatalog.Manifest, presets []string, ipVersion string) []netio.TraceTarget {
 	targets := netio.TraceTargetsFromManifest(manifest, ipVersion)
-	if len(presets) == 0 {
-		return targets
-	}
+	includePremiumTargets := false
 	cities := make(map[string]struct{}, len(presets))
 	carriers := make(map[string]struct{}, len(presets))
 	for _, preset := range presets {
@@ -295,10 +357,20 @@ func routeTargetsForManifest(manifest nodecatalog.Manifest, presets []string, ip
 			carriers["cernet"] = struct{}{}
 		case "cstnet":
 			carriers["cstnet"] = struct{}{}
+		case "premium", "all":
+			includePremiumTargets = true
 		}
 	}
-	out := make([]netio.TraceTarget, 0)
+	filterByPreset := len(cities) > 0 || len(carriers) > 0
+	out := make([]netio.TraceTarget, 0, len(targets))
 	for _, target := range targets {
+		if !includePremiumTargets && isPremiumHostedRouteTarget(target) {
+			continue
+		}
+		if !filterByPreset {
+			out = append(out, target)
+			continue
+		}
 		_, cityMatch := cities[strings.ToLower(strings.TrimSpace(target.City))]
 		_, carrierMatch := carriers[strings.ToLower(strings.TrimSpace(target.Carrier))]
 		if cityMatch || carrierMatch {

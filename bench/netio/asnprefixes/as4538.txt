@@ -1,0 +1,4 @@
+# CERNET / CERNET2 IPv6 APNIC allocations (AS4538)
+2001:250::/32
+2001:da8::/32
+2402:f000::/32

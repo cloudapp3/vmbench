@@ -53,6 +53,7 @@ type RouteSection struct {
 	SectionState
 	RoutePresets []string   `json:"route_presets,omitempty"`
 	IPVersion    string     `json:"ip_version,omitempty"`
+	Summary      string     `json:"summary,omitempty"`
 	Results      []RouteRun `json:"results,omitempty"`
 }
 

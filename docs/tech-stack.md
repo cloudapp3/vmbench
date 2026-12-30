@@ -129,7 +129,7 @@ Runner 行为：
 | 维度 | 工具 | 指标 |
 |---|---|---|
 | CPU | `sysbench cpu` / optional `geekbench` / optional `winsat cpu` | events/sec / upstream score / MB/s |
-| CPU crypto | `openssl speed` | MiB/s |
+| CPU crypto | `openssl speed`（每项默认 2 秒，优先 EVP 与单一 16 KiB 块长） | MiB/s |
 | Memory | `sysbench memory` read/write/rnd-read / optional `stream` / optional `mbw` / optional `winsat mem` | MiB/s / ops/s / ns/op / MB/s |
 | Disk | `fio` 4K random read/write Q1/Q32 + 1M sequential read/write Q1/Q8 / optional `dd` / optional `winsat disk` | MiB/s / IOPS / ns/op / MB/s |
 
@@ -153,9 +153,11 @@ Linux 默认集中的 `sysbench` 内存 workload 拆为顺序读带宽、顺序�
 
 ## Network Probe 可靠性
 
-- `network_info` 通过显式网络 section 获取公网 IPv4/IPv6、ASN/provider/location，并只输出可验证的 `direct` / `translated` / `unknown` NAT 结论；hardware-only `run` 不会因此发起公网请求。
+- `network_info` 通过显式网络 section 获取公网 IPv4/IPv6、ASN/provider/location，并只输出可验证的 `direct` / `translated` / `unknown` NAT 结论。补充探测并行执行，观测到的公网 IP 均直绑本机网卡时跳过 STUN。hardware-only `run` 不会因此发起公网请求。
 - `reachability` 以受限并发探测内置 website HTTPS 与 Telegram DC TCP 目标，逐项保留 protocol、endpoint、latency、HTTP status 和 error。
 - Linux 回程探测优先使用进程内 TCP，再尝试 ICMP，最后回退系统工具。每个结果记录实际 `resolved_target`、`destination_reached`、`probe_protocol`、`probe_tool` 与 `status=ok|partial|error`。符合骨干确认条件时，测评 section 可将该线路计为 `backbone-confirmed`，原始探测行仍保留未到达状态。
+- 回程按内置最长前缀匹配库识别三网、教育网 `AS4538`、科技网 `AS7497` 及主流国际/亚太上游，并在 Stage 2 汇总本机地区与大包延迟做四档（精品/优化/普通直连/绕路）判定；默认回程排除挂在专网内的 4809/9929/58807 靶点。
+- 流媒体单项超时归入 `timeout`，并可在剩余时间允许时重试一次。报告通过 `media.result.summary.timeout` 单独统计超时。
 - `internal/netx` 的 `VMBENCH_DNS_MODE=auto|system|doh` 控制使用系统解析器或内置 DoH。`auto` 在系统解析故障时回退，正常的 NXDOMAIN 照常返回。
 - Net Ping 使用 `tcp-connect/go-net-dialer` 实际探测证据；connect 成功与 TCP RST（包括 connection refused/reset）都证明目标已响应，计入 RTT/received 而不算丢包。逐目标 `connection_state` 为 `open|refused|mixed|no_response`；真正的 timeout/无响应才计入 loss。全部目标失败时返回非 nil 聚合错误，同时保留结构化 results，成功结果的 0 latency/jitter/loss 仍显式序列化。TCP 全静默（0 open、0 RST）的目标走系统 `ping`（iputils/BusyBox/macOS/Windows 各自参数，Windows 含本地化输出）ICMP echo fallback：解析带 `ttl=` 的回包行取逐次 RTT，成功后改记 `icmp-echo/system-ping` 证据；ping 缺失或 ICMP 无响应时维持 TCP error。
 - Mail 与 IP Quality 的端口证据复用同一顺序 TCP 探测器，避免同时连接 `portquiz.net` 的多个端口触发突发限制；每项状态严格分类为 `open|refused|timeout|error`。DNS 解析超时属于探测 `error`，不会伪装成端口 `timeout`。

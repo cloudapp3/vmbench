@@ -186,14 +186,15 @@ func HardwareDefinitionsWithConfig(cfg BuildConfig) []Definition {
 		)
 	}
 
-	// CPU — openssl speed.
+	// CPU — openssl speed (16 KiB block size via EVP so hardware AES-NI/SHA
+	// acceleration is measured directly without burning 5x2s on discarded sizes).
 	if enabled[HardwareToolOpenSSL] {
 		defs = append(defs,
-			Definition{Name: "OpenSSL AES-256-CBC", Category: "CPU", Description: "openssl speed aes-256-cbc", Factory: func(string) bench.Workload {
-				return &opensslWorkload{algo: "aes-256-cbc", seconds: 2}
+			Definition{Name: "OpenSSL AES-256-CBC", Category: "CPU", Description: "openssl speed -bytes 16384 -evp aes-256-cbc", Factory: func(string) bench.Workload {
+				return &opensslWorkload{algo: "aes-256-cbc", seconds: 2, blockBytes: 16384, useEVP: true}
 			}},
-			Definition{Name: "OpenSSL SHA256", Category: "CPU", Description: "openssl speed sha256", Factory: func(string) bench.Workload {
-				return &opensslWorkload{algo: "sha256", seconds: 2}
+			Definition{Name: "OpenSSL SHA256", Category: "CPU", Description: "openssl speed -bytes 16384 -evp sha256", Factory: func(string) bench.Workload {
+				return &opensslWorkload{algo: "sha256", seconds: 2, blockBytes: 16384, useEVP: true}
 			}},
 		)
 	}
@@ -967,12 +968,16 @@ func readProcStatCPU() ([]uint64, error) {
 	return nil, fmt.Errorf("/proc/stat has no aggregate cpu line")
 }
 
+const defaultOpenSSLBlockBytes = 16384
+
 // opensslWorkload wraps openssl speed.
 type opensslWorkload struct {
-	algo    string
-	seconds int
-	bps     float64
-	command string
+	algo       string
+	seconds    int
+	blockBytes int
+	useEVP     bool
+	bps        float64
+	command    string
 }
 
 func (w *opensslWorkload) Name() string        { return "OpenSSL " + strings.ToUpper(w.algo) }
@@ -985,21 +990,46 @@ func (w *opensslWorkload) Throughput(int64, time.Duration) (float64, string) {
 	return w.bps / (1024 * 1024), "MiB/s"
 }
 
+func (w *opensslWorkload) buildArgs(fast bool) []string {
+	args := []string{"speed", "-mr"}
+	if w.seconds > 0 {
+		args = append(args, fmt.Sprintf("-seconds=%d", w.seconds))
+	}
+	if fast {
+		blockBytes := w.blockBytes
+		if blockBytes <= 0 {
+			blockBytes = defaultOpenSSLBlockBytes
+		}
+		args = append(args, "-bytes", strconv.Itoa(blockBytes))
+		if w.useEVP {
+			args = append(args, "-evp", w.algo)
+			return args
+		}
+	}
+	args = append(args, w.algo)
+	return args
+}
+
 func (w *opensslWorkload) Run(ctx context.Context) (time.Duration, int64, error) {
 	bin, err := resolveTool("openssl")
 	if err != nil {
 		return 0, 0, fmt.Errorf("openssl: %w", err)
 	}
-	args := []string{"speed", "-mr"}
-	if w.seconds > 0 {
-		args = append(args, fmt.Sprintf("-seconds=%d", w.seconds))
-	}
-	args = append(args, w.algo)
+	args := w.buildArgs(true)
 	w.command = formatCommand(bin, args)
 
 	start := time.Now()
 	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
 	elapsed := time.Since(start)
+	if err != nil && ctx.Err() == nil {
+		// Graceful fallback for older OpenSSL / LibreSSL builds that do not
+		// support -bytes or -evp flags.
+		legacyArgs := w.buildArgs(false)
+		w.command = formatCommand(bin, legacyArgs)
+		start = time.Now()
+		out, err = exec.CommandContext(ctx, bin, legacyArgs...).CombinedOutput()
+		elapsed = time.Since(start)
+	}
 	if err != nil {
 		return 0, 0, fmt.Errorf("openssl: %w: %s", err, out)
 	}

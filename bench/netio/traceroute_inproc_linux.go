@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	inprocBatchSize     = 10
+	inprocBatchSize     = 6
 	inprocPerHopTimeout = 900 * time.Millisecond
 )
 

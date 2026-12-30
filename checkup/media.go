@@ -2,7 +2,6 @@ package checkup
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -30,6 +29,5 @@ func runMediaSection(ctx context.Context, opts Options, report *CheckupReport) {
 	if set == "" {
 		set = DefaultMediaSet()
 	}
-	section.Message = fmt.Sprintf("set %s · available %d · restricted %d · blocked %d · unknown %d",
-		set, result.Summary.Available, result.Summary.Restricted, result.Summary.Blocked, result.Summary.Unknown)
+	section.Message = netio.FormatMediaSummaryMessage(set, result.Summary)
 }

@@ -359,7 +359,13 @@ func buildReturnRouteVerdict(report CheckupReport, zh bool) (string, string) {
 	if report.Route.Enabled && len(report.Route.Results) > 0 {
 		if brief := digestRoutes(report.Route.Results); brief != "" {
 			parts = append(parts, strings.ReplaceAll(brief, "/", " · "))
-			if strings.Contains(brief, "CN2GIA") || strings.Contains(brief, "9929") || strings.Contains(brief, "CMIN2") {
+			switch {
+			case strings.Contains(brief, "绕"):
+				tone = "warn"
+			case strings.Contains(brief, "CN2") || strings.Contains(brief, "CTG") ||
+				strings.Contains(brief, "9929") || strings.Contains(brief, "CMIN2") ||
+				strings.Contains(brief, "CUG") || strings.Contains(brief, "借道") ||
+				strings.Contains(brief, "软银") || strings.Contains(brief, "IIJ"):
 				tone = "good"
 			}
 		}

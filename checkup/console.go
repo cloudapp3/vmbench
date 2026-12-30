@@ -629,6 +629,8 @@ func formatConsoleRouteLine(w io.Writer, item RouteRun) string {
 	switch RouteLineTone(item) {
 	case "ok":
 		return st.Good(txt)
+	case "err":
+		return st.Bad(txt)
 	case "warn":
 		return st.Warn(txt)
 	default:
@@ -770,8 +772,14 @@ func formatMediaBadgeCell(st termui.Style, item MediaServiceResult, zh bool) str
 			tag = "No"
 		}
 		return fmt.Sprintf("%s %-s %s", st.ToneDot("bad"), i18n.PadCells(name, 14), st.Muted(tag))
-	default:
+	case "timeout":
 		tag := "超时"
+		if !zh {
+			tag = "Timeout"
+		}
+		return fmt.Sprintf("%s %-s %s", st.Muted("·"), i18n.PadCells(name, 14), st.Muted(tag))
+	default:
+		tag := "未知"
 		if !zh {
 			tag = "N/A"
 		}
@@ -781,7 +789,10 @@ func formatMediaBadgeCell(st termui.Style, item MediaServiceResult, zh bool) str
 
 func mediaItemStatus(item MediaServiceResult) string {
 	status := defaultText(item.Status, "unknown")
-	if item.RawStatus == "Restricted" {
+	if strings.EqualFold(strings.TrimSpace(item.Message), "timeout") && status == "blocked" {
+		return "timeout"
+	}
+	if item.RawStatus == "Restricted" && status == "available" {
 		status = "restricted"
 	}
 	return status
@@ -797,6 +808,8 @@ func humanMediaItemStatus(item MediaServiceResult, zh bool) string {
 			return "◐ Originals/Restricted"
 		case "blocked":
 			return "✗ Blocked"
+		case "timeout":
+			return "· Timeout"
 		default:
 			return st
 		}
@@ -808,8 +821,10 @@ func humanMediaItemStatus(item MediaServiceResult, zh bool) string {
 		return "◐ 仅自制剧 / 受限"
 	case "blocked":
 		return "○ 未解锁"
-	default:
+	case "timeout":
 		return "· 检测超时"
+	default:
+		return "· 状态未知"
 	}
 }
 
